@@ -49,6 +49,8 @@ type Props = {
   tags?: string[]
   datesFlexible?: boolean
   fullWidth?: boolean
+  // Load the photo only once the card is near the screen (every feed card after the first two).
+  lazyPhoto?: boolean
   commentCount?: number
   // Feed only: a friend who liked it, and one comment to preview.
   social?: { likedBy: { id: string; name: string } | null; comment: { userId: string; name: string; text: string } | null }
@@ -68,7 +70,7 @@ function hashPick(str: string, arr: string[]) {
 
 export default function ItineraryCard({
   id, postType, title, startDate, endDate, audience, budget, tripRating, authorName, authorImage, authorId, destinations, coverPhoto, coverFocus, photos = [],
-  currentUserId, isOwn, isBucketed = false, likeCount, isLiked = false, fullWidth = false, datesFlexible = false, bestMonths = [], tags = [], durationDays,
+  currentUserId, isOwn, isBucketed = false, likeCount, isLiked = false, fullWidth = false, lazyPhoto = false, datesFlexible = false, bestMonths = [], tags = [], durationDays,
   // Budget shows on the trip page, not on cards.
   commentCount = 0, showBudget = true, social,
 }: Props) {
@@ -90,7 +92,7 @@ export default function ItineraryCard({
     <article className={`block ${fullWidth ? 'w-full' : 'w-[clamp(200px,44vw,320px)]'} relative`}>
       <div className="rounded-lg border border-line-soft bg-card p-2.5 shadow-card sm:p-3">
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg" style={{ backgroundColor: coverColor }}>
-          {fullWidth && photos.length > 0 ? <PhotoStrip href={`/itinerary/${id}`} photos={photos.map(photo => ({ ...photo, caption: null }))} title={title} fillContainer counterPosition="left" coverFocus={photos[0]?.url === cover ? coverFocus : null} /> : <Link href={`/itinerary/${id}`} aria-label={`Open ${title}`} className="absolute inset-0">
+          {fullWidth && photos.length > 0 ? <PhotoStrip href={`/itinerary/${id}`} photos={photos.map(photo => ({ ...photo, caption: null }))} title={title} fillContainer counterPosition="left" coverFocus={photos[0]?.url === cover ? coverFocus : null} lazy={lazyPhoto} /> : <Link href={`/itinerary/${id}`} aria-label={`Open ${title}`} className="absolute inset-0">
             {!cover && <CardPlacePhoto tripId={id} itemIds={placeIds} />}
             {/* Photos from other sites (e.g. a place photo saved from Google) can't go through image resizing. */}
             {cover && (sizedPhoto(cover, 640) !== cover

@@ -115,10 +115,11 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
         </div>
       ) : (
         <div className="flex flex-col gap-3 sm:gap-5" aria-label="For You trips">
-          {feedTrips.map((it) => (
+          {feedTrips.map((it, index) => (
             <ItineraryCard
               key={it.id}
               fullWidth
+              lazyPhoto={index > 1}
               id={it.id}
               postType={it.postType}
               tags={it.tags}

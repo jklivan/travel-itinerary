@@ -9,7 +9,9 @@ import { coverStyle } from '@/lib/coverFocus'
 type Photo = { id: string; url: string; caption: string | null }
 
 // coverFocus: how the first photo (a trip's cover) is framed by its owner (see lib/coverFocus).
-export default function PhotoStrip({ photos, title, contain = false, fillContainer = false, counterPosition = 'right', href, gallery = false, coverFocus }: { coverFocus?: string | null; gallery?: boolean; href?: string; photos: Photo[]; title: string; contain?: boolean; fillContainer?: boolean; counterPosition?: 'left' | 'right' }) {
+// lazy: the first photo waits until it's near the screen too (cards further down a feed), so a long feed doesn't
+// load every card's photo at once (that ran the iPhone app out of memory and it kept reloading).
+export default function PhotoStrip({ photos, title, contain = false, fillContainer = false, counterPosition = 'right', href, gallery = false, coverFocus, lazy = false }: { lazy?: boolean; coverFocus?: string | null; gallery?: boolean; href?: string; photos: Photo[]; title: string; contain?: boolean; fillContainer?: boolean; counterPosition?: 'left' | 'right' }) {
   const ref = useRef<HTMLDivElement>(null)
   const pointerStart = useRef<{ x: number; y: number } | null>(null)
   const dragged = useRef(false)
@@ -59,7 +61,7 @@ export default function PhotoStrip({ photos, title, contain = false, fillContain
         {photos.map((photo, index) => (
           <div key={photo.id} className={`relative flex-none w-full snap-center overflow-hidden ${heightClass}`}>
             {index > revealed ? null : failed.has(photo.id) ? <p className="flex h-full items-center justify-center p-4 text-sm text-muted">This photo could not be loaded.</p> :
-              <Image src={photo.url} alt={photo.caption ?? title} fill sizes="(max-width: 768px) 100vw, 900px" className={contain || gallery ? 'object-contain' : 'object-cover'} style={index === 0 && !contain && !gallery ? coverStyle(coverFocus) : undefined} loading={index === 0 ? 'eager' : 'lazy'} onError={() => setFailed(previous => new Set([...previous, photo.id]))} />}
+              <Image src={photo.url} alt={photo.caption ?? title} fill sizes="(max-width: 768px) 100vw, 900px" className={contain || gallery ? 'object-contain' : 'object-cover'} style={index === 0 && !contain && !gallery ? coverStyle(coverFocus) : undefined} loading={index === 0 && !lazy ? 'eager' : 'lazy'} onError={() => setFailed(previous => new Set([...previous, photo.id]))} />}
             {href && <Link href={href} aria-label={`Open ${title}`} className="absolute inset-0 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white" draggable={false}
               onPointerDown={event => { pointerStart.current = { x: event.clientX, y: event.clientY }; dragged.current = false; heading.current = null }}
               onPointerMove={event => {
