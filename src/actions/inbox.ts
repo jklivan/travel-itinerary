@@ -15,6 +15,13 @@ type Result = { address?: string; senders?: string[]; error?: string; reading?: 
 async function signedIn() { return (await auth())?.user?.id ?? null }
 async function requestOrigin() { const head = await headers(); return `${head.get('x-forwarded-proto') ?? 'https'}://${head.get('host')}` }
 
+// Their address if they've made one (the Post walkthrough shows it), else null.
+export async function myInbox(): Promise<{ address: string | null }> {
+  const userId = await signedIn()
+  const token = userId ? (await prisma.user.findUnique({ where: { id: userId }, select: { inboxToken: true } }))?.inboxToken : null
+  return { address: token ? inboxAddress(token) : null }
+}
+
 // Turn the address on: a name from the person's own (jen.rosenthal), with a number added if it's taken.
 export async function createInbox(): Promise<Result> {
   const userId = await signedIn()

@@ -4,13 +4,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ChevronDown, Plus, X } from 'lucide-react'
 import { plansForPosting } from '@/actions/planning'
+import PostIntro, { postIntroSeen } from './PostIntro'
 
 type Plan = { id: string; title: string; isPlan: boolean; places: number }
 const count = (places: number) => `${places} ${places === 1 ? 'place' : 'places'}`
 
 // The bottom bar's Post button: a short sheet that slides up over the page. Pick one of your trips that isn't posted
 // yet (tap the box to choose another) and Continue, or start a new one from scratch. (It used to be a tall, mostly
-// empty page with a dropdown.)
+// empty page with a dropdown.) The first time, it opens on PostIntro's cards about the ways to bring a trip in.
 export default function PostTripDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -19,6 +20,8 @@ export default function PostTripDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   const [choice, setChoice] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
+  // Only opened by a tap, so never rendered on the server.
+  const [intro, setIntro] = useState(() => !postIntroSeen())
   const plan = plans?.find(p => p.id === choice)
 
   useEffect(() => {
@@ -51,7 +54,9 @@ export default function PostTripDialog({ onClose }: { onClose: () => void }) {
         <h2 id={titleId} className="type-title">Post a trip</h2>
         <button type="button" aria-label="Close" onClick={() => dialog.current?.close()} className="btn-icon"><X size={18} /></button>
       </header>
-      {!plans ? <p role="status" className="py-6 text-center text-sm text-muted">Loading…</p> : <>
+      {/* Its links go to the new-trip page, so the sheet closes behind them. */}
+      {intro ? <div onClick={event => { if ((event.target as Element).closest('a')) dialog.current?.close() }}><PostIntro hasTrips={!!plans?.length} onDone={() => setIntro(false)} /></div>
+        : !plans ? <p role="status" className="py-6 text-center text-sm text-muted">Loading…</p> : <>
         {plan && <>
           <p className="field-label mb-2">Not yet posted</p>
           {/* The trip to post: tap to choose another of your trips that isn't posted yet. */}
@@ -72,6 +77,7 @@ export default function PostTripDialog({ onClose }: { onClose: () => void }) {
         </>}
         {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
         <button type="button" onClick={() => go(null)} className="btn btn-outline w-full"><Plus size={18} />Start from scratch</button>
+        <button type="button" onClick={() => setIntro(true)} className="mt-4 w-full text-center text-sm text-link underline">How posting works</button>
       </>}
     </div>
   </dialog>
