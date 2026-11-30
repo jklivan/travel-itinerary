@@ -42,8 +42,8 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
     <section className="panel p-4 sm:p-6" aria-labelledby="plan-heading">
       {/* Three polaroids of trips (friends' when they've posted some), slightly fanned. */}
       <div aria-hidden="true" className="flex justify-center px-1 pt-2">
-        {photos.map((photo, index) => <span key={photo} className={`photo-polaroid -mx-1.5 w-1/3 max-w-44 ${TILTS[index]}`}>
-          <span className="photo-polaroid-image relative block aspect-[4/3]"><Image src={photo} alt="" fill sizes="(min-width: 640px) 176px, 33vw" className="object-cover" /></span>
+        {photos.map((photo, index) => <span key={photo} className={`photo-polaroid -mx-2.5 w-[38%] max-w-56 ${TILTS[index]}`}>
+          <span className="photo-polaroid-image relative block aspect-[5/4]"><Image src={photo} alt="" fill sizes="(min-width: 640px) 224px, 38vw" className="object-cover" /></span>
         </span>)}
       </div>
       <h1 id="plan-heading" className="type-title mt-6 whitespace-nowrap sm:text-display">Plan with Postcard</h1>
