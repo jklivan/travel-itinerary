@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Compass, CalendarDays, ChevronDown, FileText, Plus, Upload, X } from 'lucide-react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { Compass, CalendarDays, ChevronDown, Plus, Upload, X } from 'lucide-react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { copyStoryToPlan } from '@/actions/stories'
 import PlacesAutocomplete from '@/components/PlacesAutocomplete'
 import { startPlan, copyPlaceToPlan } from '@/actions/planning'
@@ -11,7 +11,7 @@ import { importIntoPlan } from '@/actions/planImport'
 import { datesCovering, isDate } from '@/lib/placeDates'
 import { readFileForUpload, fetchExtraction } from '@/lib/importFiles'
 import { importedPlaces } from '@/lib/planImport'
-import AiAgentTip, { markAiAgentTipSeen } from '@/components/AiAgentTip'
+import { markAiAgentTipSeen } from '@/components/AiAgentTip'
 import EmailItIn from '@/components/EmailItIn'
 
 export const inputClass = 'field mt-1.5'
@@ -45,13 +45,7 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
   // notes with no places don't leave an empty plan behind.
   // Import is its own screen at ?import=1, so the app's Back button (or swiping back) returns to the trip form.
   const searchParams = useSearchParams()
-  const pathname = usePathname()
   const importOpen = searchParams.get('import') === '1' || (initialImport && !searchParams.has('import'))
-  function openImport() {
-    const params = new URLSearchParams(searchParams.toString())
-    params.set('import', '1')
-    router.push(`${pathname}?${params}`, { scroll: false })
-  }
   const [notes, setNotes] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [stage, setStage] = useState('')
@@ -110,19 +104,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
     } catch (caught) { setError(importing && caught instanceof Error && caught.message ? caught.message : 'Could not save. Your details are still here; please try again.') }
     finally { busy.current = false; setSaving(false); setStage('') }
   }} className="space-y-5">
-    {/* Import an itinerary or notes opens its own screen (#200): people tapped it again and again when it only opened a
-        section further down. The app's Back returns to the trip form; the form stays in the page (hidden) so its fields
-        still submit. */}
-    {!importOpen && <div className="relative pt-5">
-      <span aria-hidden="true" className="absolute right-6 top-0 z-[1] rounded-full bg-mist px-3 py-1 text-xs font-medium text-ink shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[6px] after:border-t-[6px] after:border-x-transparent after:border-t-mist">Have an itinerary already?</span>
-      <button type="button" aria-expanded={importOpen} aria-controls="new-plan-import" disabled={saving} onClick={openImport} className="flex w-full items-center gap-4 rounded-2xl border border-mist-line bg-mist p-4 text-left text-ink transition-colors hover:bg-mist-strong disabled:opacity-60">
-        <FileText size={28} strokeWidth={1.5} className="shrink-0 text-link" />
-        <span className="min-w-0 flex-1"><span className="block text-base font-medium sm:text-lg">Import an itinerary or notes</span><span className="mt-0.5 block text-label font-medium uppercase tracking-caps text-muted">PDF, doc, text or screenshot</span></span>
-        <ArrowRight size={22} className={`shrink-0 text-link transition-transform ${importOpen ? 'rotate-90' : ''}`} />
-      </button>
-    </div>}
-    {/* A one-time tip: an AI assistant can send you an itinerary to import. */}
-    <AiAgentTip hidden={importOpen} />
+    {/* The page is just the new-trip form (import lives in the planner, highlighted while a trip is empty). ?import=1 (Post's
+        walkthrough: Upload your notes; the email-it-in page's way back) opens the import screen instead; the app's Back
+        returns to the form, which stays in the page (hidden) so its fields still submit. */}
     {importOpen && <fieldset disabled={saving} id="new-plan-import" className="space-y-4">
         <h2 className="type-title">Import an itinerary or notes</h2>
         <div className="panel space-y-4 p-4">
@@ -139,11 +123,7 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         </div>
       </fieldset>}
     <div hidden={importOpen} className="space-y-5">
-    {/* The two ways in, told apart: friends typed a destination below and never saw Import above. */}
-    <div className="space-y-3 pt-1">
-      <div aria-hidden="true" className="flex items-center gap-3 text-label font-semibold uppercase tracking-label text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
-      <h2 className="type-title">Add a new trip</h2>
-    </div>
+    <h2 className="type-title">Add a new trip</h2>
     <div className="panel space-y-5 p-4 sm:p-6">
     {(savePlace || saveStory) && <p className="text-sm text-link">We’ll add the place you selected to this new plan.</p>}
     <fieldset disabled={saving} className="space-y-5">
