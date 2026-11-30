@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Compass, CalendarDays, ChevronDown, FileText, Plus, Upload, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Compass, CalendarDays, ChevronDown, FileText, Plus, Upload, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { copyStoryToPlan } from '@/actions/stories'
 import PlacesAutocomplete from '@/components/PlacesAutocomplete'
@@ -102,18 +102,22 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
     } catch (caught) { setError(importing && caught instanceof Error && caught.message ? caught.message : 'Could not save. Your details are still here; please try again.') }
     finally { busy.current = false; setSaving(false); setStage('') }
   }} className="space-y-5">
-    {/* Importing first: an itinerary, notes or a screenshot become the trip's places. Opens its panel right below. */}
-    <div className="relative pt-5">
+    {/* Import an itinerary or notes opens its own screen (#200): people tapped it again and again when it only opened a
+        section further down. Back returns to the trip form; the form stays in the page (hidden) so its fields still submit. */}
+    {!importOpen && <div className="relative pt-5">
       <span aria-hidden="true" className="absolute right-6 top-0 z-[1] rounded-full bg-mist px-3 py-1 text-xs font-medium text-ink shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[6px] after:border-t-[6px] after:border-x-transparent after:border-t-mist">Have an itinerary already?</span>
       <button type="button" aria-expanded={importOpen} aria-controls="new-plan-import" disabled={saving} onClick={() => setImportOpen(open => !open)} className="flex w-full items-center gap-4 rounded-2xl border border-mist-line bg-mist p-4 text-left text-ink transition-colors hover:bg-mist-strong disabled:opacity-60">
         <FileText size={28} strokeWidth={1.5} className="shrink-0 text-link" />
         <span className="min-w-0 flex-1"><span className="block text-base font-medium sm:text-lg">Import an itinerary or notes</span><span className="mt-0.5 block text-label font-medium uppercase tracking-caps text-muted">PDF, doc, text or screenshot</span></span>
         <ArrowRight size={22} className={`shrink-0 text-link transition-transform ${importOpen ? 'rotate-90' : ''}`} />
       </button>
-    </div>
+    </div>}
     {/* A one-time tip: an AI assistant can send you an itinerary to import. */}
     <AiAgentTip hidden={importOpen} />
-    {importOpen && <fieldset disabled={saving} id="new-plan-import" className="panel space-y-4 p-4">
+    {importOpen && <fieldset disabled={saving} id="new-plan-import" className="space-y-4">
+        <button type="button" onClick={() => setImportOpen(false)} className="inline-flex items-center gap-1 text-sm font-semibold text-link"><ArrowLeft size={16} />Back</button>
+        <h2 className="type-title">Import an itinerary or notes</h2>
+        <div className="panel space-y-4 p-4">
         {/* Kept short so the import button shows without scrolling on a phone: a slim file row, then a small notes box. */}
         <label className={`panel-dashed flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-cream ${file ? 'border-link' : ''}`}>
           <Upload size={18} className="shrink-0 text-link" />
@@ -124,7 +128,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         <label className="block text-sm">Or paste notes<textarea value={notes} onChange={event => { setNotes(event.target.value); setFile(null) }} maxLength={200000} rows={2} placeholder="Hotels, restaurants, activities…" className="field mt-2" /></label>
         <button type="submit" value="import" disabled={!file && !notes.trim()} className={`${buttonClass} w-full`}>{stage || 'Import and start planning →'}</button>
         <EmailItIn address={inboxAddress} back={past ? '/plan?from=post&import=1' : '/plan?import=1'} />
+        </div>
       </fieldset>}
+    <div hidden={importOpen} className="space-y-5">
     {/* The two ways in, told apart: friends typed a destination below and never saw Import above. */}
     <div className="space-y-3 pt-1">
       <div aria-hidden="true" className="flex items-center gap-3 text-label font-semibold uppercase tracking-label text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
@@ -155,6 +161,7 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
       <p className="flex items-start gap-3 rounded-xl bg-paper p-4 text-sm leading-relaxed text-link"><Compass size={28} className="mt-1 shrink-0" /><span>{past ? 'Add the hotels, restaurants and things you did. It stays private until you post it.' : 'Start with an idea. Save hotels, restaurants, and things to do as you find them. Your plan stays private until you share it.'}</span></p>
       <button type="submit" value="plan" className={`${buttonClass} w-full`}>{saving && !stage ? (past ? 'Saving your trip…' : 'Saving your plan…') : past ? 'Start filling it in →' : 'Start planning →'}</button>
     </fieldset>
+    </div>
     </div>
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     {error && createdPlan && <Link href={`/plan/${createdPlan}`} className="block text-sm text-link underline">Open your saved plan →</Link>}
