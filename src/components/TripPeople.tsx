@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Link2, UserPlus, X } from 'lucide-react'
 import UserAvatar from './UserAvatar'
+import SearchField from './ui/SearchField'
 import { friendsToInvite, inviteFriend, inviteLink, removeMember } from '@/actions/tripMembers'
 
 type Person = { id: string; name: string; image: string | null; status: string }
@@ -19,16 +20,20 @@ export default function TripPeople({ tripId, people, isOwner, viewerId }: { trip
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [leaving, setLeaving] = useState(false)
+  // Type a name to find a friend in a long list; after inviting someone the panel closes and says so.
+  const [query, setQuery] = useState('')
+  const [note, setNote] = useState('')
+  const shown = friends?.filter(friend => friend.name.toLowerCase().includes(query.trim().toLowerCase())) ?? null
   const joined = people.filter(person => person.status !== 'invited')
   const waiting = people.filter(person => person.status === 'invited')
 
   async function show() {
-    setOpen(value => !value); setMessage('')
+    setOpen(value => !value); setMessage(''); setNote(''); setQuery('')
     if (!friends) setFriends(await friendsToInvite(tripId).catch(() => []))
   }
   async function invite(friendId: string) {
     setBusy(friendId); setMessage('')
-    try { const result = await inviteFriend(tripId, friendId); if (result.error) setMessage(result.error); else { setInvited(current => [...current, friendId]); router.refresh() } }
+    try { const result = await inviteFriend(tripId, friendId); if (result.error) setMessage(result.error); else { setInvited(current => [...current, friendId]); setOpen(false); setQuery(''); setNote(`Invited ${friends?.find(friend => friend.id === friendId)?.name.split(' ')[0] ?? 'them'}. They’ll get a notification.`); router.refresh() } }
     catch { setMessage('Could not send the invite. Please try again.') } finally { setBusy(null) }
   }
   async function copyLink() {
@@ -80,8 +85,10 @@ export default function TripPeople({ tripId, people, isOwner, viewerId }: { trip
       </div>}
       <div className="space-y-1.5">
         <p className="field-label">Invite friends</p>
-        {friends === null ? <p className="text-xs text-muted">Loading…</p> : !friends.length ? <p className="text-xs text-muted">Follow friends on Postcard to invite them here, or send the link.</p>
-          : friends.map(friend => <div key={friend.id} className="flex items-center gap-2 text-sm">
+        {friends && friends.length > 6 && <SearchField value={query} onChange={event => setQuery(event.target.value)} placeholder="Type a name…" aria-label="Find a friend to invite" />}
+        {friends === null || shown === null ? <p className="text-xs text-muted">Loading…</p> : !friends.length ? <p className="text-xs text-muted">Follow friends on Postcard to invite them here, or send the link.</p>
+          : !shown.length ? <p className="text-xs text-muted">No friends called “{query.trim()}”.</p>
+          : shown.map(friend => <div key={friend.id} className="flex items-center gap-2 text-sm">
             <UserAvatar name={friend.name} image={friend.image} size={28} />
             <span className="min-w-0 flex-1 truncate">{friend.name}</span>
             {invited.includes(friend.id) ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-link"><Check size={14} />Invited</span>
@@ -91,5 +98,6 @@ export default function TripPeople({ tripId, people, isOwner, viewerId }: { trip
       {message && <p role="status" className="text-sm text-link [overflow-wrap:anywhere]">{message}</p>}
     </section>}
     {!open && message && <p role="status" className="mt-1 text-sm text-danger">{message}</p>}
+    {!open && note && !message && <p role="status" className="mt-1 text-sm text-link">{note}</p>}
   </div>
 }

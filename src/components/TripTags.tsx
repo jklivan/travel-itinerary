@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { UserPlus, X } from 'lucide-react'
 import UserAvatar from './UserAvatar'
+import SearchField from './ui/SearchField'
 import { friendsToTag, removeMember, tagFriend, taggedPeople } from '@/actions/tripMembers'
 
 type Person = { id: string; name: string; image: string | null }
@@ -16,10 +17,14 @@ export default function TripTags({ tripId }: { tripId: string }) {
   const [friends, setFriends] = useState<Person[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  // Type a name to find a friend in a long list; after tagging someone the panel closes and says so.
+  const [query, setQuery] = useState('')
+  const [note, setNote] = useState('')
+  const shown = friends?.filter(friend => friend.name.toLowerCase().includes(query.trim().toLowerCase())) ?? null
   useEffect(() => { void taggedPeople(tripId).then(setTagged, () => {}) }, [tripId])
 
   async function show() {
-    setOpen(value => !value); setMessage('')
+    setOpen(value => !value); setMessage(''); setNote(''); setQuery('')
     if (!friends) setFriends(await friendsToTag(tripId).catch(() => []))
   }
   async function tag(friend: Person) {
@@ -29,6 +34,7 @@ export default function TripTags({ tripId }: { tripId: string }) {
       if (result.error) { setMessage(result.error); return }
       setTagged(current => [...current, { ...friend, status: 'tagged' }])
       setFriends(current => current?.filter(person => person.id !== friend.id) ?? null)
+      setOpen(false); setQuery(''); setNote(`Tagged ${friend.name.split(' ')[0]}. They’ll get a notification to add it to their trips.`)
     } catch { setMessage('Could not tag them. Please try again.') } finally { setBusy(null) }
   }
   async function untag(person: Person) {
@@ -64,8 +70,10 @@ export default function TripTags({ tripId }: { tripId: string }) {
       </div>}
       <div className="space-y-1.5">
         <p className="field-label">Your friends</p>
-        {friends === null ? <p className="text-xs text-muted">Loading…</p> : !friends.length ? <p className="text-xs text-muted">Follow friends on Postcard to tag them here.</p>
-          : friends.map(friend => <div key={friend.id} className="flex items-center gap-2 text-sm">
+        {friends && friends.length > 6 && <SearchField value={query} onChange={event => setQuery(event.target.value)} placeholder="Type a name…" aria-label="Find a friend to tag" />}
+        {friends === null || shown === null ? <p className="text-xs text-muted">Loading…</p> : !friends.length ? <p className="text-xs text-muted">Follow friends on Postcard to tag them here.</p>
+          : !shown.length ? <p className="text-xs text-muted">No friends called “{query.trim()}”.</p>
+          : shown.map(friend => <div key={friend.id} className="flex items-center gap-2 text-sm">
             <UserAvatar name={friend.name} image={friend.image} size={28} />
             <span className="min-w-0 flex-1 truncate">{friend.name}</span>
             <button type="button" disabled={busy === friend.id} onClick={() => void tag(friend)} className="chip">{busy === friend.id ? 'Tagging…' : 'Tag'}</button>
@@ -74,5 +82,6 @@ export default function TripTags({ tripId }: { tripId: string }) {
       {message && <p role="status" className="text-sm text-danger">{message}</p>}
     </section>}
     {!open && message && <p role="status" className="mt-1 text-sm text-danger">{message}</p>}
+    {!open && note && !message && <p role="status" className="mt-1 text-sm text-link">{note}</p>}
   </div>
 }
