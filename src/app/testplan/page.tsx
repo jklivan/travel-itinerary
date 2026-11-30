@@ -52,12 +52,25 @@ export default async function TestPlanPage({ searchParams }: { searchParams: Pro
   // A new chat that isn't about a trip opens on the Plan with Postcard start page (not one started from a chat).
   // The start page also lists the private plans you're working on, so Plan leads back to them.
   // "Start a new chat" (?new=1) stays in the chat, blank, instead of going back to the start page.
+  // Photos next/image can show (our uploads, stock photos); Google place photos are left out here.
+  const usable = (url: string | null | undefined): url is string => !!url && /^https:\/\/([a-z0-9-]+\.public\.blob\.vercel-storage\.com|images\.pexels\.com|images\.unsplash\.com)\//.test(url)
   const landing: Landing | null = !chat && !trip && !fresh ? await Promise.all([
     prisma.bucketListItem.count({ where: { userId, itinerary: { visibility: { not: 'draft' } } } }),
     prisma.itinerary.findMany({ where: { isPlan: true, visibility: 'draft', ...canEdit(userId) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
-      select: { id: true, title: true, destinations: { select: { _count: { select: { items: true } } } } } }),
+      select: { id: true, title: true, coverPhoto: true, photos: { select: { url: true, isStock: true }, take: 3 },
+        destinations: { select: { _count: { select: { items: true } }, items: { where: { photoUrl: { not: null } }, select: { photoUrl: true }, take: 3 } } } } }),
     prisma.user.findUnique({ where: { id: userId }, select: { inboxToken: true } }),
-  ]).then(([savedCount, plans, me]) => ({ savedCount, inboxAddress: me?.inboxToken ? inboxAddress(me.inboxToken) : null, plans: plans.map(plan => ({ id: plan.id, title: plan.title || 'Untitled trip', places: plan.destinations.reduce((sum, d) => sum + d._count.items, 0) })) })) : null
+    // The three photos at the top: covers of trips posted by people you follow (newest first).
+    prisma.itinerary.findMany({ where: { visibility: { not: 'draft' }, coverPhoto: { not: null }, user: { followers: { some: { followerId: userId, status: 'accepted' } } } },
+      orderBy: { publishedAt: 'desc' }, take: 12, select: { coverPhoto: true } }),
+  ]).then(([savedCount, plans, me, friendTrips]) => ({
+    savedCount, inboxAddress: me?.inboxToken ? inboxAddress(me.inboxToken) : null,
+    heroPhotos: [...new Set(friendTrips.map(row => row.coverPhoto).filter(usable))].slice(0, 3),
+    plans: plans.map(plan => {
+      const photo = [plan.coverPhoto, ...plan.photos.filter(row => !row.isStock).map(row => row.url), ...plan.destinations.flatMap(d => d.items.map(item => item.photoUrl)), ...plan.photos.map(row => row.url)].find(usable) ?? null
+      return { id: plan.id, title: plan.title || 'Untitled trip', places: plan.destinations.reduce((sum, d) => sum + d._count.items, 0), photo }
+    }),
+  })) : null
   return <TestPlanner usualTravelers={usual} key={`${chat?.id ?? `new:${tripId ?? ''}`}:${ask ?? ''}`} landing={landing} initialDraft={initialDraft} fromPlanner={from === 'planner'} history={history} chat={chat && { id: chat.id, turns: chat.turns as unknown as Turn[] }} trip={trip && plannerTripProps(trip)} />
 }
 
