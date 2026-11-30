@@ -201,10 +201,10 @@ export default async function ItineraryPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ view?: string; preview?: string; as?: string; v?: string }>
+  searchParams: Promise<{ view?: string; preview?: string; v?: string }>
 }) {
   const { id } = await params
-  const { view, preview: previewParam, as, v: viewToken } = await searchParams
+  const { view, preview: previewParam, v: viewToken } = await searchParams
   const session = await auth()
 
   const it = await prisma.itinerary.findUnique({
@@ -251,8 +251,7 @@ export default async function ItineraryPage({
   // ?preview=1: a private plan shown as it will look once posted (from "A few more details" → Continue).
   const previewing = previewParam === '1' && it.visibility === 'draft' && isOwn && it.isPlan
   if (it.visibility === 'draft' && isOwn && it.isPlan && !previewing) redirect(`/plan/${it.id}`)
-  // Your own posted trip opens where you can change it (the planner); ?as=guest shows it as everyone else sees it.
-  if (it.visibility !== 'draft' && isOwn && as !== 'guest') redirect(`/plan/${it.id}`)
+  // Your own posted trip opens as posted (clean, like everyone else sees it), with Edit trip to change it (#198).
   // Plan-based trips are edited in the planner. Link there directly: the editor's server redirect
   // to /plan fails during in-app navigation and leaves a blank page.
   const editHref = `/plan/${it.id}`
@@ -605,8 +604,8 @@ export default async function ItineraryPage({
               </span>
             )}
           </div>
-          {/* Your own trip: Edit, under the "saved this" line. */}
-          {isOwn && <div className="mt-3"><Link href={`${editHref}?details=1`} className="chip"><Pencil size={14} />Edit</Link></div>}
+          {/* Your own trip: Edit trip (the planner, with Done editing to come back), under the "saved this" line. */}
+          {isOwn && <div className="mt-3"><Link href={editHref} className="chip"><Pencil size={14} />Edit trip</Link></div>}
         </div>
 
         {/* Same underlined tabs as the planner. */}
