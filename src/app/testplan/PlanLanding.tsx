@@ -46,7 +46,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
           <span className="photo-polaroid-image relative block aspect-[4/3]"><Image src={photo} alt="" fill sizes="(min-width: 640px) 176px, 33vw" className="object-cover" /></span>
         </span>)}
       </div>
-      <h1 id="plan-heading" className="type-display mt-6">Plan with Postcard</h1>
+      <h1 id="plan-heading" className="type-title mt-6 whitespace-nowrap sm:text-display">Plan with Postcard</h1>
       <p className="mt-2 text-sm text-muted">Ideas, itineraries, hotels and restaurants, based on what you and your friends love.</p>
       <form className="mt-4 flex items-center gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
         <label className="min-w-0 flex-1"><span className="sr-only">Tell me about your trip</span>
