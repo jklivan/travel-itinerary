@@ -57,7 +57,8 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
           show(); setTimeout(show, 150)
         }) }}
         onBlur={() => { setFocused(false); void save() }}
-        className={`field min-h-0 w-full resize-none overflow-hidden !py-1.5 text-sm text-muted focus:text-ink ${folded ? 'text-transparent' : ''}`} />
+        style={folded ? { color: 'transparent' } : undefined}
+        className="field min-h-0 w-full resize-none overflow-hidden !py-1.5 text-sm text-muted focus:text-ink" />
       {/* Folded: two whole lines ending in "…", in a whole box (a fade used to take the box's bottom edge with it and the
           next line peeked out, #204). The box underneath still takes the tap. */}
       {folded && <span aria-hidden="true" className="pointer-events-none absolute inset-px line-clamp-2 whitespace-pre-wrap break-words rounded-xl px-3 py-1.5 text-sm leading-[1.4] text-muted [overflow-wrap:anywhere]">{value}</span>}
