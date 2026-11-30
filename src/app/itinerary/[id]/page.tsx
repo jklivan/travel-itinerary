@@ -289,13 +289,12 @@ export default async function ItineraryPage({
       })).map(f => f.followingId)
     : []
 
-  type SaverRow = { name: string; user_id: string; user_name: string }
   type FriendNameRow = { name: string; friend_name: string; itinerary_id: string }
   type FriendDetailRow = { name: string; type: string; friend_name: string; user_id: string; rating: number | null; itinerary_id: string; place_id: string | null }
   type AvgRow = { item_id: string; total: bigint; avg_rating: number | null; trips: bigint }
   type BucketerRow = { friend_name: string }
 
-  const [friendDestRows, savedDestRows, friendPlaceRows, placeAvgRows, itineraryBucketersRows] = await Promise.all([
+  const [friendDestRows, friendPlaceRows, placeAvgRows, itineraryBucketersRows] = await Promise.all([
     // Which friends visited the same destinations (exclude the current itinerary itself)
     friendIds.length > 0 && destNamesLower.length > 0
       ? prisma.$queryRaw<FriendNameRow[]>(Prisma.sql`
@@ -310,18 +309,6 @@ export default async function ItineraryPage({
           ORDER BY LOWER(d.name), i."userId", i."createdAt" DESC
         `)
       : Promise.resolve([] as FriendNameRow[]),
-    // Who saved shared trips with each destination (only friends' names are shown; others are counted)
-    destNamesLower.length > 0
-      ? prisma.$queryRaw<SaverRow[]>(Prisma.sql`
-          SELECT DISTINCT LOWER(d.name) AS name, b."userId" AS user_id, u.name AS user_name
-          FROM "BucketListItem" b
-          JOIN "Itinerary" i ON i.id = b."itineraryId"
-          JOIN "Destination" d ON d."itineraryId" = i.id
-          JOIN "User" u ON u.id = b."userId"
-          WHERE LOWER(d.name) IN (${Prisma.join(destNamesLower)})
-            AND i.visibility != 'draft'
-        `)
-      : Promise.resolve([] as SaverRow[]),
     // Friends' shared trips, and all of your own trips, with any of this trip's places (by Google place or name).
     (friendIds.length > 0 || viewerId) && (placeNamesLower.length > 0 || placeIds.length > 0)
       ? prisma.$queryRaw<FriendDetailRow[]>(Prisma.sql`
@@ -374,16 +361,10 @@ export default async function ItineraryPage({
   ])
 
   // destination name → [friend names]
-  // Each destination (lowercase name) → friends who've been, and who saved a trip there.
+  // Each destination (lowercase name) → friends who've been there.
   const friendDestNames = new Map<string, DestinationFriend[]>()
   for (const r of friendDestRows) friendDestNames.set(r.name, [...(friendDestNames.get(r.name) ?? []), { name: r.friend_name, itineraryId: r.itinerary_id }])
-  const savedDestMap = new Map<string, { names: string[]; total: number }>()
-  for (const r of savedDestRows) {
-    const current = savedDestMap.get(r.name) ?? { names: [], total: 0 }
-    const name = r.user_id === session?.user?.id ? 'You' : friendIds.includes(r.user_id) ? r.user_name : null
-    savedDestMap.set(r.name, { names: name ? [...current.names, name] : current.names, total: current.total + 1 })
-  }
-  const destinationSocial = (dest: { name: string }) => <DestinationSocial destination={dest.name} friends={friendDestNames.get(dest.name.toLowerCase()) ?? []} savers={savedDestMap.get(dest.name.toLowerCase()) ?? { names: [], total: 0 }} />
+  const destinationSocial = (dest: { name: string }) => <DestinationSocial destination={dest.name} friends={friendDestNames.get(dest.name.toLowerCase()) ?? []} />
 
   // Each place → the friends who have it (one entry per friend, their best rating), with you first.
   // The same Google place matches in any category; otherwise the name must match in the same category.

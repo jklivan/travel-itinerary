@@ -2,14 +2,13 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Bookmark, Users, X } from 'lucide-react'
+import { Users, X } from 'lucide-react'
 
 export type DestinationFriend = { name: string; itineraryId: string }
 
-// Under a destination's name on a trip: which friends have been there and how many travelers saved a trip
-// there (about the destination, not one place). Tapping it lists the friends with their trips; people who
-// saved a trip are named only if you follow them.
-export default function DestinationSocial({ destination, friends, savers }: { destination: string; friends: DestinationFriend[]; savers: { names: string[]; total: number } }) {
+// Under a destination's name on a trip: which friends have been there (about the destination, not one place).
+// Tapping it lists them with their trips. (It also counted travelers who saved a trip there; taken off as noise.)
+export default function DestinationSocial({ destination, friends }: { destination: string; friends: DestinationFriend[] }) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -20,13 +19,11 @@ export default function DestinationSocial({ destination, friends, savers }: { de
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previous }
   }, [open])
-  if (!friends.length && !savers.total) return null
+  if (!friends.length) return null
   const first = friends.map(friend => friend.name.split(' ')[0])
-  const others = savers.total - savers.names.length
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-left text-xs text-brown">
-      {friends.length > 0 && <span className="inline-flex items-center gap-1"><Users size={12} aria-hidden="true" /><span><span className="font-medium text-ink-soft">{first.slice(0, 2).join(', ')}{first.length > 2 ? ` +${first.length - 2}` : ''}</span> {friends.length === 1 ? 'has' : 'have'} been to {destination}</span></span>}
-      {savers.total > 0 && <span className="inline-flex items-center gap-1"><Bookmark size={12} aria-hidden="true" />{savers.total} {savers.total === 1 ? 'traveler' : 'travelers'} saved a trip here</span>}
+      <span className="inline-flex items-center gap-1"><Users size={12} aria-hidden="true" /><span><span className="font-medium text-ink-soft">{first.slice(0, 2).join(', ')}{first.length > 2 ? ` +${first.length - 2}` : ''}</span> {friends.length === 1 ? 'has' : 'have'} been to {destination}</span></span>
       <span className="text-link underline underline-offset-2">See who</span>
     </button>
     <dialog ref={dialog} aria-labelledby={titleId} onClose={() => setOpen(false)}
@@ -46,8 +43,6 @@ export default function DestinationSocial({ destination, friends, savers }: { de
               <span className="font-semibold text-link">{friend.name}</span>
               <Link href={`/itinerary/${friend.itineraryId}`} onClick={() => dialog.current?.close()} className="ml-auto text-sm text-link underline underline-offset-2">See trip →</Link>
             </li>)}</ul></section>}
-          {savers.total > 0 && <section><h3 className="type-label">Saved a trip to {destination}</h3>
-            <p className="py-3 text-sm">{savers.names.length > 0 && <span className="font-semibold text-link">{savers.names.join(', ')}</span>}{savers.names.length > 0 && others > 0 && ' and '}{others > 0 && `${others} ${others === 1 ? 'other traveler' : 'other travelers'}`}</p></section>}
         </div>
       </div>}
     </dialog>
