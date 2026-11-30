@@ -34,8 +34,6 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
     setLong(full > folded + 2)
     el.style.height = `${focused ? Math.min(full, tall) : open ? full : Math.min(full, folded)}px`
     el.style.overflowY = focused && full > tall ? 'auto' : 'hidden'
-    // Folded, the cut-off line fades out instead of showing half.
-    el.style.maskImage = !focused && !open && full > folded + 2 ? 'linear-gradient(to bottom, #000 55%, transparent)' : ''
   }, [value, focused, open])
 
   async function save() {
@@ -51,7 +49,7 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
   }
 
   return <div data-no-swipe className="mt-2" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-    <label className="block"><span className="sr-only">Notes on {name}</span>
+    <label className="relative block"><span className="sr-only">Notes on {name}</span>
       <textarea ref={box} value={value} rows={1} maxLength={8000} placeholder="Add details…" onChange={event => setValue(event.target.value)}
         onFocus={event => { const el = event.currentTarget; setFocused(true); requestAnimationFrame(() => {
           el.setSelectionRange(el.value.length, el.value.length); el.scrollTop = 0
@@ -62,6 +60,9 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
         }) }}
         onBlur={() => { setFocused(false); void save() }}
         className="field min-h-0 w-full resize-none overflow-hidden !py-1.5 text-sm text-muted focus:text-ink" />
+      {/* Folded: two whole lines in a whole box. The next line's tops would show in the box's bottom padding (it used to
+          fade out with the box's own bottom edge, which looked cut off, #204), so the padding is covered. */}
+      {long && !focused && !open && <span aria-hidden="true" className="pointer-events-none absolute inset-x-px bottom-px h-1.5 rounded-b-xl bg-card" />}
     </label>
     {long && !focused && <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} className="mt-0.5 text-xs font-semibold text-link">{open ? 'Less' : 'More'}</button>}
     {saving && <p role="status" className="mt-0.5 text-xs text-muted">Saving…</p>}
