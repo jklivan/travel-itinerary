@@ -58,7 +58,7 @@ export default function SavedFolderGrid({ folders, total, allPhotos }: { folders
 
   return <>
     <header className="page-header flex items-center justify-between gap-3">
-      <h1 className="page-title normal-case tracking-normal">Saved</h1>
+      <h1 className="page-title trip-title tracking-normal">Saved</h1>
       {!creating && <button type="button" disabled={pending} onClick={() => { setCreating(true); setName(''); setError('') }} className="btn btn-outline btn-sm shrink-0"><Plus size={16} />New folder</button>}
     </header>
     {creating && <form className="panel mb-5 p-4" onSubmit={event => {

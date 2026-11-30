@@ -46,7 +46,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
           <span className="photo-polaroid-image relative block aspect-[5/4]"><Image src={photo} alt="" fill sizes="(min-width: 640px) 224px, 38vw" className="object-cover" /></span>
         </span>)}
       </div>
-      <h1 id="plan-heading" className="type-title mt-6 whitespace-nowrap normal-case tracking-normal sm:text-display">Plan with Postcard</h1>
+      <h1 id="plan-heading" className="type-title trip-title mt-6 whitespace-nowrap tracking-normal sm:text-display">Plan with Postcard</h1>
       <p className="mt-2 text-sm text-muted">Ideas, itineraries, hotels and restaurants, based on what you and your friends love.</p>
       <form className="mt-4 flex items-center gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
         <label className="min-w-0 flex-1"><span className="sr-only">Tell me about your trip</span>
@@ -79,7 +79,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
     {emailOpen && <div id="email-plans-in" className="panel mt-3 overflow-hidden"><EmailPlansIn initialAddress={landing.inboxAddress} /></div>}
 
     {landing.plans.length > 0 && <section className="mt-6" aria-labelledby="plans-heading">
-      <div className="mb-2 flex items-baseline justify-between gap-3"><h2 id="plans-heading" className="type-title normal-case tracking-normal">Continue planning</h2>
+      <div className="mb-2 flex items-baseline justify-between gap-3"><h2 id="plans-heading" className="type-title trip-title tracking-normal">Continue planning</h2>
         {landing.plans.length > 4 && <button type="button" onClick={() => setAllPlans(open => !open)} className="inline-flex shrink-0 items-center text-sm text-link">{allPlans ? 'Show fewer' : 'See all'}<ChevronRight size={16} /></button>}</div>
       <ul className="divide-y divide-line-soft">{plans.map(plan => <li key={plan.id}><Link href={`/plan/${plan.id}`} className="flex items-center gap-4 py-3">
         <span className="photo-polaroid w-24 shrink-0"><span className="photo-polaroid-image relative block aspect-[4/3]">
@@ -93,7 +93,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
 
     {/* Saved (no longer in the bottom bar): trips saved from others, for ideas while planning. */}
     <section className="mt-6" aria-labelledby="saved-heading">
-      <h2 id="saved-heading" className="type-title mb-3 normal-case tracking-normal">Saved</h2>
+      <h2 id="saved-heading" className="type-title trip-title mb-3 tracking-normal">Saved</h2>
       <Link href="/saved" className="panel flex items-center gap-3 p-4 text-ink transition-colors hover:bg-cream">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-link/10 text-link"><Bookmark size={18} /></span>
         <span className="min-w-0 flex-1"><span className="block font-semibold">Saved trips</span><span className="block text-sm text-muted">{landing.savedCount ? `${landing.savedCount} ${landing.savedCount === 1 ? 'trip' : 'trips'} saved, in your folders` : 'Trips you save from friends show up here.'}</span></span>
