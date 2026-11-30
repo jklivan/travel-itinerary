@@ -30,7 +30,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
     ?? trip.photos[0]?.url ?? null
   const firstPhoto = (items: typeof bucketItems) => items.map(item => tripPhoto(item.itinerary)).find(Boolean) ?? null
   if (!openFolder) return <div className="page-wrap">
-    <SavedFolderGrid total={bucketItems.length} allPhoto={firstPhoto(bucketItems)} folders={folders.map(f => {
+    <SavedFolderGrid total={bucketItems.length} allPhotos={[...new Set(bucketItems.map(item => tripPhoto(item.itinerary)).filter((url): url is string => !!url))].slice(0, 2)} folders={folders.map(f => {
       const inFolder = bucketItems.filter(item => item.folderId === f.id)
       return { ...f, count: inFolder.length, photo: firstPhoto(inFolder) }
     })} />

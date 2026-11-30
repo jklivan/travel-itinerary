@@ -23,27 +23,33 @@ function folderIcon(name: string) {
   return Folder
 }
 
-// A folder row: a photo polaroid from one of its trips (or the folder's icon when it's empty), the name, and how many trips.
+// A polaroid of a trip photo (or the folder's icon when there's none).
+function Polaroid({ photo, Icon, className = '' }: { photo: string | null; Icon: typeof Folder; className?: string }) {
+  return <span className={`photo-polaroid shrink-0 ${className}`}>
+    <span className="photo-polaroid-image grid place-items-center text-brown">
+      {photo
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={sizedPhoto(photo, 640)} alt="" className="absolute inset-0" />
+        : <Icon size={22} strokeWidth={1.5} />}
+    </span>
+  </span>
+}
+
+// A folder row: a polaroid from one of its trips, the name, and how many trips (like Continue planning on Plan).
 function Row({ href, name, count, photo, Icon }: { href: string; name: string; count: number; photo: string | null; Icon: typeof Folder }) {
-  return <Link href={href} className="flex items-center gap-4 border-b border-line-soft py-3 transition-colors last:border-b-0 hover:bg-cream">
-    <span className="photo-polaroid w-16 shrink-0">
-      <span className="photo-polaroid-image grid place-items-center text-brown">
-        {photo
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={sizedPhoto(photo, 256)} alt="" className="absolute inset-0" />
-          : <Icon size={22} strokeWidth={1.5} />}
-      </span>
-    </span>
+  return <Link href={href} className="flex items-center gap-4 border-b border-line-soft py-3 last:border-b-0">
+    <Polaroid photo={photo} Icon={Icon} className="w-24" />
     <span className="min-w-0 flex-1">
-      <span className="block font-[family-name:var(--font-playfair)] text-sm uppercase leading-snug tracking-label text-ink [overflow-wrap:anywhere]">{name}</span>
-      <span className="mt-1 block text-sm text-muted">{count} {count === 1 ? 'trip' : 'trips'}</span>
+      <span className="type-card block [overflow-wrap:anywhere]">{name}</span>
+      <span className="type-meta mt-0.5 block">{count} {count === 1 ? 'trip' : 'trips'}</span>
     </span>
-    <ChevronRight size={18} className="shrink-0 text-ink" />
+    <ChevronRight size={18} className="shrink-0 text-link" />
   </Link>
 }
 
-// The main Saved page: "All saved" and each folder as a tile, and a button to make a new folder.
-export default function SavedFolderGrid({ folders, total, allPhoto }: { folders: FolderSummary[]; total: number; allPhoto: string | null }) {
+// The main Saved page: Saved with New folder beside it, All saved as a card with two of its photos fanned, then
+// each folder as a row.
+export default function SavedFolderGrid({ folders, total, allPhotos }: { folders: FolderSummary[]; total: number; allPhotos: string[] }) {
   const router = useRouter()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
@@ -51,11 +57,10 @@ export default function SavedFolderGrid({ folders, total, allPhoto }: { folders:
   const [pending, startTransition] = useTransition()
 
   return <>
-    <header className="page-header">
+    <header className="page-header flex items-center justify-between gap-3">
       <h1 className="page-title">Saved</h1>
-      <p className="page-subtitle">Trips you’ve saved, sorted into folders.</p>
+      {!creating && <button type="button" disabled={pending} onClick={() => { setCreating(true); setName(''); setError('') }} className="btn btn-outline btn-sm shrink-0"><Plus size={16} />New folder</button>}
     </header>
-    {!creating && <button type="button" disabled={pending} onClick={() => { setCreating(true); setName(''); setError('') }} className="chip mb-5"><Plus size={14} />New folder</button>}
     {creating && <form className="panel mb-5 p-4" onSubmit={event => {
       event.preventDefault(); setError('')
       startTransition(async () => {
@@ -75,10 +80,17 @@ export default function SavedFolderGrid({ folders, total, allPhoto }: { folders:
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
     </form>}
-    <nav aria-label="Saved folders" className="panel px-4">
-      <Row href="/saved?folder=all" name="All saved" count={total} photo={allPhoto} Icon={Bookmark} />
+    <Link href="/saved?folder=all" className="panel flex items-center gap-3 p-5">
+      <span className="min-w-0 flex-1"><span className="type-title block">All saved</span><span className="mt-1 block text-sm text-muted">{total} {total === 1 ? 'trip' : 'trips'}</span></span>
+      <span aria-hidden="true" className="flex shrink-0 items-center py-2 pr-1">
+        {allPhotos.length ? allPhotos.slice(0, 2).map((photo, index) => <Polaroid key={photo} photo={photo} Icon={Bookmark} className={`w-24 sm:w-28 ${index ? '-ml-6 rotate-6 translate-y-2' : '-rotate-3'}`} />)
+          : <Polaroid photo={null} Icon={Bookmark} className="w-24" />}
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-link" />
+    </Link>
+    {folders.length > 0 && <nav aria-label="Saved folders" className="mt-4">
       {folders.map(folder => <Row key={folder.id} href={`/saved?folder=${encodeURIComponent(folder.id)}`} name={folder.name} count={folder.count} photo={folder.photo} Icon={folderIcon(folder.name)} />)}
-    </nav>
+    </nav>}
   </>
 }
 
