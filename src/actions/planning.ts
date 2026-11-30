@@ -23,7 +23,7 @@ import { eventPhotos } from '@/lib/eventPhotos'
 import { canEdit } from '@/lib/tripAccess'
 import type { Prisma } from '@/generated/prisma/client'
 import { fileUnderDestination, type DestinationQuestion } from '@/lib/fileUnderDestination'
-import { locateDestinations } from '@/lib/locateDestinations'
+import { fillDestinationCountries, locateDestinations } from '@/lib/locateDestinations'
 import { locateTripPlaces } from '@/lib/locatePlaces'
 import { scheduleTripPublishedNotifications } from '@/lib/tripPublishedNotifications'
 import { releaseLater } from '@/lib/photoCleanup'
@@ -129,7 +129,7 @@ export async function startPlan(form: FormData): Promise<Result> {
       destinations: { create: [destination || 'Destination to decide', ...extra].map((name, order) => ({ name, order, days: format === 'itinerary' ? stopDays[order] ?? null : null })) },
     } })
     // Map positions for the destinations, so places added later go under the nearest one.
-    after(() => locateDestinations(id).catch(() => {}))
+    after(() => Promise.all([locateDestinations(id), fillDestinationCountries(id)]).catch(() => {}))
     refresh(id, userId)
     return { id }
   } catch (error) { return message(error) }
@@ -583,6 +583,8 @@ export async function sharePlan(id: string, format: PublishFormat = 'itinerary',
     const result = await prisma.itinerary.updateMany({ where: { id, userId, visibility: 'draft' }, data: { visibility: 'public', publishedAt: new Date(), ...publishFields(format, details, trip.durationDays) } })
     if (result.count) {
       scheduleTripPublishedNotifications(id)
+      // Every destination gets its country, so Explore's Destinations lists the trip (#213).
+      after(() => fillDestinationCountries(id).catch(() => {}))
       // No budget chosen: the AI estimates one from the hotels and restaurants, so the card shows its $ guide.
       if (!publishFields(format, details, trip.durationDays).budget) after(async () => {
         try {

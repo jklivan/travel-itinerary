@@ -39,3 +39,22 @@ export async function geocodePlaceByName(query: string): Promise<{ lat: number; 
     return null
   }
 }
+
+// The country a place is in ("Paris" or "Paris, France" → "France"), from Google Places. Null when unknown.
+export async function placeCountry(query: string): Promise<string | null> {
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY ?? process.env.GOOGLE_PLACES_API
+  if (!apiKey) return null
+  try {
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'places.addressComponents' },
+      body: JSON.stringify({ textQuery: query, languageCode: 'en' }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return null
+    const data = await res.json() as { places?: Array<{ addressComponents?: Array<{ longText?: string; types?: string[] }> }> }
+    return data.places?.[0]?.addressComponents?.find(part => part.types?.includes('country'))?.longText ?? null
+  } catch {
+    return null
+  }
+}
