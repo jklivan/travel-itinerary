@@ -38,9 +38,9 @@ function Polaroid({ photo, Icon, className = '' }: { photo: string | null; Icon:
 // A folder row: a polaroid from one of its trips, the name, and how many trips (like Continue planning on Plan).
 function Row({ href, name, count, photo, Icon }: { href: string; name: string; count: number; photo: string | null; Icon: typeof Folder }) {
   return <Link href={href} className="flex items-center gap-4 border-b border-line-soft py-3 last:border-b-0">
-    <Polaroid photo={photo} Icon={Icon} className="w-24" />
+    <Polaroid photo={photo} Icon={Icon} className="w-20" />
     <span className="min-w-0 flex-1">
-      <span className="type-card block [overflow-wrap:anywhere]">{name}</span>
+      <span className="type-card block normal-case tracking-normal [overflow-wrap:anywhere]">{name}</span>
       <span className="type-meta mt-0.5 block">{count} {count === 1 ? 'trip' : 'trips'}</span>
     </span>
     <ChevronRight size={18} className="shrink-0 text-link" />
@@ -58,7 +58,7 @@ export default function SavedFolderGrid({ folders, total, allPhotos }: { folders
 
   return <>
     <header className="page-header flex items-center justify-between gap-3">
-      <h1 className="page-title">Saved</h1>
+      <h1 className="page-title normal-case tracking-normal">Saved</h1>
       {!creating && <button type="button" disabled={pending} onClick={() => { setCreating(true); setName(''); setError('') }} className="btn btn-outline btn-sm shrink-0"><Plus size={16} />New folder</button>}
     </header>
     {creating && <form className="panel mb-5 p-4" onSubmit={event => {
@@ -80,11 +80,11 @@ export default function SavedFolderGrid({ folders, total, allPhotos }: { folders
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
     </form>}
-    <Link href="/saved?folder=all" className="panel flex items-center gap-3 p-5">
-      <span className="min-w-0 flex-1"><span className="type-title block">All saved</span><span className="mt-1 block text-sm text-muted">{total} {total === 1 ? 'trip' : 'trips'}</span></span>
+    <Link href="/saved?folder=all" className="panel flex items-center gap-3 bg-transparent p-5">
+      <span className="min-w-0 flex-1"><span className="type-title block normal-case tracking-normal">All saved</span><span className="mt-1 block text-sm text-muted">{total} {total === 1 ? 'trip' : 'trips'}</span></span>
       <span aria-hidden="true" className="flex shrink-0 items-center py-2 pr-1">
-        {allPhotos.length ? allPhotos.slice(0, 2).map((photo, index) => <Polaroid key={photo} photo={photo} Icon={Bookmark} className={`w-24 sm:w-28 ${index ? '-ml-6 rotate-6 translate-y-2' : '-rotate-3'}`} />)
-          : <Polaroid photo={null} Icon={Bookmark} className="w-24" />}
+        {allPhotos.length ? allPhotos.slice(0, 2).map((photo, index) => <Polaroid key={photo} photo={photo} Icon={Bookmark} className={`w-20 ${index ? '-ml-5 rotate-6 translate-y-2' : '-rotate-3'}`} />)
+          : <Polaroid photo={null} Icon={Bookmark} className="w-20" />}
       </span>
       <ChevronRight size={18} className="shrink-0 text-link" />
     </Link>
