@@ -10,7 +10,7 @@ type Plan = { id: string; title: string; isPlan: boolean; places: number }
 const count = (places: number) => `${places} ${places === 1 ? 'place' : 'places'}`
 
 // The bottom bar's Post button: a short sheet that slides up over the page. Pick one of your trips that isn't posted
-// yet (tap the box to choose another) and Continue, or start a new one from scratch. (It used to be a tall, mostly
+// yet (tap the box to choose another) and Continue, or add a new trip. (It used to be a tall, mostly
 // empty page with a dropdown.) The first time, it opens on PostIntro's cards about the ways to bring a trip in.
 export default function PostTripDialog({ onClose }: { onClose: () => void }) {
   const router = useRouter()
@@ -76,7 +76,7 @@ export default function PostTripDialog({ onClose }: { onClose: () => void }) {
           <div aria-hidden="true" className="my-4 flex items-center gap-3 text-sm text-muted"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
         </>}
         {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
-        <button type="button" onClick={() => go(null)} className="btn btn-outline w-full"><Plus size={18} />Start from scratch</button>
+        <button type="button" onClick={() => go(null)} className="btn btn-outline w-full"><Plus size={18} />Add a new trip</button>
         <button type="button" onClick={() => setIntro(true)} className="mt-4 w-full text-center text-sm text-link underline">How posting works</button>
       </>}
     </div>
