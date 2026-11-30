@@ -157,7 +157,7 @@ function SearchFiltersDisplay({ parsed }: { parsed: ParsedQuery }) {
     const m = tagMeta(tag)
     if (m) chips.push(`${m.emoji} ${m.label}`)
   }
-  if (parsed.locationTerms.length > 0) chips.push(`📍 ${parsed.locationTerms.slice(0, 3).join(', ')}${parsed.locationTerms.length > 3 ? '…' : ''}`)
+  // No chip for the place itself: it only repeated what's in the search box.
   if (chips.length === 0) return null
   return (
     <div className="flex flex-wrap gap-2 mb-4">
