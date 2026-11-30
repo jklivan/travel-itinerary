@@ -62,7 +62,7 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
         className="field min-h-0 w-full resize-none overflow-hidden !py-1.5 text-sm text-muted focus:text-ink" />
       {/* Folded: two whole lines in a whole box. The next line's tops would show in the box's bottom padding (it used to
           fade out with the box's own bottom edge, which looked cut off, #204), so the padding is covered. */}
-      {long && !focused && !open && <span aria-hidden="true" className="pointer-events-none absolute inset-x-px bottom-px h-1.5 rounded-b-xl bg-card" />}
+      {long && !focused && !open && <span aria-hidden="true" className="pointer-events-none absolute inset-x-3 bottom-px h-1.5 bg-card" />}
     </label>
     {long && !focused && <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} className="mt-0.5 text-xs font-semibold text-link">{open ? 'Less' : 'More'}</button>}
     {saving && <p role="status" className="mt-0.5 text-xs text-muted">Saving…</p>}
