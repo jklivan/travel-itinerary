@@ -61,7 +61,7 @@ export default function PlaceCardNotes({ itemId, name, notes }: { itemId: string
         className="field min-h-0 w-full resize-none overflow-hidden !py-1.5 text-sm text-muted focus:text-ink" />
       {/* Folded: two whole lines ending in "…", in a whole box (a fade used to take the box's bottom edge with it and the
           next line peeked out, #204). The box underneath still takes the tap. */}
-      {folded && <span aria-hidden="true" className="pointer-events-none absolute inset-px line-clamp-2 whitespace-pre-wrap break-words rounded-xl px-3 py-1.5 text-sm leading-[1.4] text-muted [overflow-wrap:anywhere]">{value}</span>}
+      {folded && <span aria-hidden="true" className="pointer-events-none absolute inset-px px-3 py-1.5"><span className="line-clamp-2 whitespace-pre-wrap text-sm leading-[1.4] text-muted [overflow-wrap:anywhere]">{value}</span></span>}
     </label>
     {saving && <p role="status" className="mt-0.5 text-xs text-muted">Saving…</p>}
     {error && <p role="alert" className="mt-0.5 text-xs text-danger">{error}</p>}
