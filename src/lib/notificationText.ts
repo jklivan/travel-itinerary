@@ -12,6 +12,8 @@ export function notificationText(kind: string, actor: string, trip: string) {
   if (kind === 'planned_destination') return `${actor} just posted a trip to a place you’re planning: “${trip}”. See their picks.`
   if (kind === 'trip_invite') return `${actor} invited you to plan “${trip}” together.`
   if (kind === 'trip_joined') return `${actor} joined your trip “${trip}”.`
+  if (kind === 'trip_tag') return `${actor} tagged you in “${trip}”. Add it to your trips?`
+  if (kind === 'trip_tag_added') return `${actor} added your trip “${trip}” to their trips.`
   if (kind === 'trip_chat') return `${actor} wrote in the chat for “${trip}”.`
   return `${actor} ${kind === 'comment' ? 'commented on' : kind === 'like' ? 'liked' : 'saved'} your trip “${trip}”.`
 }
@@ -22,7 +24,9 @@ export function notificationPath(itineraryId: string | null, kind: string, actor
   if (kind === 'follow') return actorId ? `/user/${encodeURIComponent(actorId)}` : '/friends'
   if (!itineraryId) return '/notifications'
   // Group trips: an invite opens the join page; someone joining opens the plan.
-  if (kind === 'trip_invite') return `/join/${encodeURIComponent(itineraryId)}`
+  // Tags (#212): a tag opens the add-or-skip page; someone adding it opens your trip.
+  if (kind === 'trip_invite' || kind === 'trip_tag') return `/join/${encodeURIComponent(itineraryId)}`
+  if (kind === 'trip_tag_added') return `/itinerary/${encodeURIComponent(itineraryId)}`
   if (kind === 'trip_joined' || kind === 'trip_imported' || kind === 'places_imported') return `/plan/${encodeURIComponent(itineraryId)}`
   if (kind === 'trip_chat') return `/plan/${encodeURIComponent(itineraryId)}#trip-chat`
   // Someone reacting to your trip: open it as others see it (with its comments and likes). Your own trips otherwise

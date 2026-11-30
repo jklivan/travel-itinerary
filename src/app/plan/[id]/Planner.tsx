@@ -16,6 +16,7 @@ import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, Check, Hotel, U
 import { daysBetween, isDate, tripDay, whenLabel } from '@/lib/placeDates'
 import { addPlanPlace, removeTripPhoto, setPlanStartDate, editPlanPlace, savePlanDetails, removePlanPlace, savePublishDetails, sharePlan, removePlanDestination, renamePlanDestination, mergePlanDestination, setPlanDays, deletePlanDay, setPlaceDay, setPlaceTime, applyDayPlan, setTripCover, setPlacePrivate, setDayOrder } from '@/actions/planning'
 import PlanImport from '@/components/PlanImport'
+import TripTags from '@/components/TripTags'
 import PlaceEntryForm from '@/components/PlaceEntryForm'
 import PlaceEditForm, { type PlaceEditValues, type PlaceType } from '@/components/PlaceEditForm'
 import EventPhotoInput from '@/components/EventPhotoInput'
@@ -270,7 +271,9 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
       {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto text-sm font-semibold normal-case tracking-normal text-link underline underline-offset-2">Done editing</Link>}</div>
     <h1 className="trip-title mt-1 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}</h1>
     {/* Group trips: who's planning it, and Invite (the creator) or Leave. */}
-    {trip.viewerId && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1) && <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} />}
+    {/* A trip you've been on (and not planned as a group): tag who went with you (#212), instead of Plan together. */}
+    {trip.viewerId && been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined') ? <TripTags tripId={trip.id} />
+      : trip.viewerId && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1) && <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} />}
     {/* A posted trip keeps showing where it is and what it's posted with (budget, who it's for, tags), as on its page. */}
     {trip.visibility !== 'draft' && <div className="mt-2 [&>*:last-child]:mb-0"><TripDescriptors trip={trip} /></div>}
     {/* A posted trip can go on Instagram as a picture (its link opens for anyone). */}

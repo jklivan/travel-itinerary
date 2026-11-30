@@ -37,6 +37,7 @@ import UserAvatar from '@/components/UserAvatar'
 import TripDatesProvider from '@/components/TripDatesProvider'
 import FriendRatingsButton from '@/components/FriendRatingsButton'
 import DestinationSocial, { type DestinationFriend } from '@/components/DestinationSocial'
+import TripTags from '@/components/TripTags'
 import { getRecommendation, partitionPlaces } from '@/lib/placeRecommendation'
 import { mergeRepeatVisits } from '@/lib/repeatVisits'
 import { whenLabel } from '@/lib/placeDates'
@@ -587,6 +588,8 @@ export default async function ItineraryPage({
           </div>
           {/* Your own trip: Edit trip (the planner, with Done editing to come back), under the "saved this" line. */}
           {isOwn && <div className="mt-3"><Link href={editHref} className="chip"><Pencil size={14} />Edit trip</Link></div>}
+          {/* Your posted trip: tag who went with you (#212), so they can add it to their own trips. */}
+          {isOwn && it.visibility !== 'draft' && <TripTags tripId={it.id} />}
         </div>
 
         {/* Same underlined tabs as the planner. */}

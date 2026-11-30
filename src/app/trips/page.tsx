@@ -33,8 +33,8 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
   const [plans, postcards, invites, unreadChat] = await Promise.all([
     prisma.itinerary.findMany({ where: { visibility: 'draft', ...canEdit(userId) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: tripSelect }),
     prisma.itinerary.findMany({ where: { userId, visibility: { not: 'draft' } }, orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }], select: tripSelect }),
-    // Group trips you've been invited to and haven't answered yet.
-    prisma.tripMember.findMany({ where: { userId, status: 'invited' }, orderBy: { createdAt: 'desc' }, select: { itinerary: { select: { id: true, title: true } }, invitedBy: { select: { name: true, image: true } } } }),
+    // Group trips you've been invited to, and trips you've been tagged on (#212), that you haven't answered yet.
+    prisma.tripMember.findMany({ where: { userId, status: { in: ['invited', 'tagged'] } }, orderBy: { createdAt: 'desc' }, select: { status: true, itinerary: { select: { id: true, title: true } }, invitedBy: { select: { name: true, image: true } } } }),
     // Group trips with chat messages you haven't read.
     prisma.notification.findMany({ where: { recipientId: userId, kind: 'trip_chat', readAt: null }, select: { itineraryId: true } }),
   ])
@@ -71,8 +71,10 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
     {invites.length > 0 && <section aria-label="Invitations" className="mb-7 space-y-2">
       {invites.map(invite => <Link key={invite.itinerary.id} href={`/join/${invite.itinerary.id}`} className="panel-hint flex items-center gap-3 p-3 text-sm text-ink">
         <UserAvatar name={invite.invitedBy.name} image={invite.invitedBy.image} size={32} />
-        <span className="min-w-0 flex-1"><span className="font-semibold">{invite.invitedBy.name}</span> invited you to plan <span className="font-semibold">“{invite.itinerary.title}”</span> together</span>
-        <span className="shrink-0 text-xs font-semibold text-link">Join or decline →</span>
+        {invite.status === 'tagged'
+          ? <span className="min-w-0 flex-1"><span className="font-semibold">{invite.invitedBy.name}</span> tagged you on <span className="font-semibold">“{invite.itinerary.title}”</span></span>
+          : <span className="min-w-0 flex-1"><span className="font-semibold">{invite.invitedBy.name}</span> invited you to plan <span className="font-semibold">“{invite.itinerary.title}”</span> together</span>}
+        <span className="shrink-0 text-xs font-semibold text-link">{invite.status === 'tagged' ? 'Add or skip →' : 'Join or decline →'}</span>
       </Link>)}
     </section>}
     <nav className="tabs mb-6" aria-label="Trips">

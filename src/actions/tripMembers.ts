@@ -5,7 +5,9 @@ import { after } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@/generated/prisma/client'
 import { deliverNotification } from '@/lib/push'
+import { taggedCopyId } from '@/lib/tripTags'
 
 // Group trips (#116): the creator invites friends (or shares a link); people join, decline or leave; the creator can
 // remove anyone. Joined members can change the plan (lib/tripAccess).
@@ -19,7 +21,7 @@ function refresh(tripId: string) {
 }
 
 // Notifies someone about the trip (an invite to them, or someone joining for the creator), with a phone alert.
-async function notify(recipientId: string, actorId: string, itineraryId: string, kind: 'trip_invite' | 'trip_joined') {
+async function notify(recipientId: string, actorId: string, itineraryId: string, kind: 'trip_invite' | 'trip_joined' | 'trip_tag' | 'trip_tag_added') {
   if (recipientId === actorId) return
   const rows = await prisma.notification.createManyAndReturn({ data: [{ recipientId, actorId, itineraryId, kind, dedupeKey: `${kind}:${itineraryId}:${actorId}:${recipientId}` }], skipDuplicates: true })
   const id = rows[0]?.id
@@ -113,23 +115,32 @@ export async function copyForPosting(tripId: string): Promise<Result> {
   if (!userId) return { error: 'Please sign in.' }
   const id = `group-post-${createHash('sha256').update(JSON.stringify([userId, tripId])).digest('hex').slice(0, 40)}`
   if (await prisma.itinerary.findFirst({ where: { id, userId }, select: { id: true } })) return { success: true, tripId: id }
+  const made = await copyTrip(userId, id, { id: tripId, members: { some: { userId, status: 'joined' } } }, true)
+  if (made.error) return made
+  for (const path of ['/plan', `/plan/${id}`, '/trips']) revalidatePath(path)
+  return { success: true, tripId: id }
+}
+
+// Makes userId's private copy of a trip at id: its details, destinations, places, days and times, with userId's own
+// stars and photos (from a group trip) and, with keepNotes, the places' notes. Never the creator's booking details.
+async function copyTrip(userId: string, id: string, where: Prisma.ItineraryWhereInput, keepNotes: boolean): Promise<Result> {
   const source = await prisma.itinerary.findFirst({
-    where: { id: tripId, members: { some: { userId, status: 'joined' } } },
+    where,
     include: { destinations: { orderBy: { order: 'asc' }, include: { items: { orderBy: { order: 'asc' }, include: { takes: { where: { userId }, select: { rating: true, photoUrls: true } } } } } } },
   })
   if (!source) return { error: unavailable }
   try {
     await prisma.itinerary.create({ data: {
       id, userId, title: source.title, visibility: 'draft', isPlan: true, postType: source.postType, audience: source.audience,
-      datesFlexible: source.datesFlexible, startDate: source.startDate, endDate: source.endDate, durationDays: source.durationDays, notes: source.notes,
+      datesFlexible: source.datesFlexible, startDate: source.startDate, endDate: source.endDate, durationDays: source.durationDays, notes: keepNotes ? source.notes : null,
       destinations: { create: source.destinations.map(destination => ({
-        name: destination.name, country: destination.country, lat: destination.lat, lng: destination.lng, order: destination.order, days: destination.days, notes: destination.notes,
+        name: destination.name, country: destination.country, lat: destination.lat, lng: destination.lng, order: destination.order, days: destination.days, notes: keepNotes ? destination.notes : null,
         items: { create: destination.items.map(item => {
           const mine = item.takes[0]
           return {
             name: item.name, type: item.type, mealType: item.mealType, address: item.address, link: item.link, description: item.description, placeId: item.placeId,
             lat: item.lat, lng: item.lng, order: item.order, groupIndex: item.groupIndex, dayIndex: item.dayIndex, nights: item.nights,
-            date: item.date, time: item.time, endDate: item.endDate, endTime: item.endTime, notes: item.notes, tags: item.tags, alternative: item.alternative,
+            date: item.date, time: item.time, endDate: item.endDate, endTime: item.endTime, notes: keepNotes ? item.notes : null, tags: item.tags, alternative: item.alternative,
             planningStatus: item.planningStatus, rating: mine?.rating ?? null, photoUrls: mine?.photoUrls ?? [], photoUrl: mine?.photoUrls[0] ?? null,
             sourceKind: item.sourceKind, sourceItineraryId: item.sourceItineraryId, sourceUserId: item.sourceUserId, addedById: item.addedById,
           }
@@ -140,7 +151,72 @@ export async function copyForPosting(tripId: string): Promise<Result> {
     // A double tap: the first one made it.
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')) return { error: 'Could not make your copy. Please try again.' }
   }
-  for (const path of ['/plan', `/plan/${id}`, '/trips']) revalidatePath(path)
+  return { success: true, tripId: id }
+}
+
+// Tagging who went with you (#212, lib/tripTags): the trip's creator tags friends; each can add the trip to their own
+// trips (a private copy with the same places, days and times, for their own stars, notes and photos, to post if they
+// like) or skip it.
+export async function friendsToTag(tripId: string) {
+  const userId = await me()
+  if (!userId) return []
+  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { members: { where: { userId: { not: null }, status: { not: 'declined' } }, select: { userId: true } } } })
+  if (!trip) return []
+  const taken = new Set([userId, ...trip.members.map(member => member.userId!)])
+  const follows = await prisma.follow.findMany({ where: { status: 'accepted', OR: [{ followerId: userId }, { followingId: userId }] }, select: { follower: { select: { id: true, name: true, image: true } }, following: { select: { id: true, name: true, image: true } } } })
+  const people = new Map<string, { id: string; name: string; image: string | null }>()
+  for (const follow of follows) for (const person of [follow.follower, follow.following]) if (!taken.has(person.id)) people.set(person.id, person)
+  return [...people.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function taggedPeople(tripId: string) {
+  const userId = await me()
+  if (!userId) return []
+  const rows = await prisma.tripMember.findMany({ where: { itinerary: { id: tripId, userId }, userId: { not: null }, status: { in: ['tagged', 'added'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, user: { select: { id: true, name: true, image: true } } } })
+  return rows.flatMap(row => row.user ? [{ ...row.user, status: row.status }] : [])
+}
+
+export async function tagFriend(tripId: string, friendId: string): Promise<Result> {
+  const userId = await me()
+  if (!userId) return { error: 'Please sign in.' }
+  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } })
+  if (!trip) return { error: 'Only the person who made this trip can tag people.' }
+  const friend = await prisma.follow.findFirst({ where: { status: 'accepted', OR: [{ followerId: userId, followingId: friendId }, { followerId: friendId, followingId: userId }] }, select: { id: true } })
+  if (!friend) return { error: 'You can tag people you follow or who follow you.' }
+  const current = await prisma.tripMember.findUnique({ where: { itineraryId_userId: { itineraryId: tripId, userId: friendId } }, select: { status: true } })
+  if (current && current.status !== 'declined') return { success: true }
+  await prisma.tripMember.upsert({
+    where: { itineraryId_userId: { itineraryId: tripId, userId: friendId } },
+    create: { itineraryId: tripId, userId: friendId, invitedById: userId, status: 'tagged' },
+    update: { invitedById: userId, status: 'tagged' },
+  })
+  await notify(friendId, userId, tripId, 'trip_tag')
+  refresh(tripId)
+  return { success: true }
+}
+
+// Someone tagged: add it to my trips (their own private copy, opened next) or skip it.
+export async function answerTag(tripId: string, add: boolean): Promise<Result> {
+  const userId = await me()
+  if (!userId) return { error: 'Please sign in.' }
+  const tag = await prisma.tripMember.findFirst({ where: { itineraryId: tripId, userId, status: { in: ['tagged', 'added'] } }, select: { status: true, itinerary: { select: { userId: true } } } })
+  if (!tag) return { error: 'This tag is no longer open.' }
+  const id = taggedCopyId(userId, tripId)
+  if (!add) {
+    if (tag.status === 'tagged') await prisma.tripMember.updateMany({ where: { itineraryId: tripId, userId }, data: { status: 'declined' } })
+    refresh(tripId)
+    return { success: true }
+  }
+  if (!await prisma.itinerary.findFirst({ where: { id, userId }, select: { id: true } })) {
+    const made = await copyTrip(userId, id, { id: tripId }, false)
+    if (made.error) return made
+  }
+  if (tag.status === 'tagged') {
+    await prisma.tripMember.updateMany({ where: { itineraryId: tripId, userId }, data: { status: 'added', joinedAt: new Date() } })
+    await notify(tag.itinerary.userId, userId, tripId, 'trip_tag_added')
+  }
+  refresh(tripId)
+  for (const path of [`/plan/${id}`, '/trips']) revalidatePath(path)
   return { success: true, tripId: id }
 }
 
