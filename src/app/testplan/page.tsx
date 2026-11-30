@@ -10,6 +10,7 @@ import { nameChat } from '@/lib/chatTitle'
 import { canEdit } from '@/lib/tripAccess'
 import { usualTravelers } from '@/lib/usualTravelers'
 import { inboxAddress } from '@/lib/inbox'
+import { fetchStockPhoto } from '@/lib/stockPhoto'
 
 export const metadata: Metadata = { title: 'Plan with Postcard', robots: { index: false, follow: false } }
 export const maxDuration = 300
@@ -58,18 +59,21 @@ export default async function TestPlanPage({ searchParams }: { searchParams: Pro
     prisma.bucketListItem.count({ where: { userId, itinerary: { visibility: { not: 'draft' } } } }),
     prisma.itinerary.findMany({ where: { isPlan: true, visibility: 'draft', ...canEdit(userId) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20,
       select: { id: true, title: true, coverPhoto: true, photos: { select: { url: true, isStock: true }, take: 3 },
-        destinations: { select: { _count: { select: { items: true } }, items: { where: { photoUrl: { not: null } }, select: { photoUrl: true }, take: 3 } } } } }),
+        destinations: { orderBy: { order: 'asc' }, select: { name: true, country: true, _count: { select: { items: true } }, items: { where: { photoUrl: { not: null } }, select: { photoUrl: true }, take: 3 } } } } }),
     prisma.user.findUnique({ where: { id: userId }, select: { inboxToken: true } }),
     // The three photos at the top: covers of trips posted by people you follow (newest first).
     prisma.itinerary.findMany({ where: { visibility: { not: 'draft' }, coverPhoto: { not: null }, user: { followers: { some: { followerId: userId, status: 'accepted' } } } },
       orderBy: { publishedAt: 'desc' }, take: 12, select: { coverPhoto: true } }),
-  ]).then(([savedCount, plans, me, friendTrips]) => ({
+  ]).then(async ([savedCount, plans, me, friendTrips]) => ({
     savedCount, inboxAddress: me?.inboxToken ? inboxAddress(me.inboxToken) : null,
     heroPhotos: [...new Set(friendTrips.map(row => row.coverPhoto).filter(usable))].slice(0, 3),
-    plans: plans.map(plan => {
-      const photo = [plan.coverPhoto, ...plan.photos.filter(row => !row.isStock).map(row => row.url), ...plan.destinations.flatMap(d => d.items.map(item => item.photoUrl)), ...plan.photos.map(row => row.url)].find(usable) ?? null
-      return { id: plan.id, title: plan.title || 'Untitled trip', places: plan.destinations.reduce((sum, d) => sum + d._count.items, 0), photo }
-    }),
+    // Each plan's own photo, else (as on My Trips) a stock photo of its destination.
+    plans: await Promise.all(plans.map(async plan => {
+      const own = [plan.coverPhoto, ...plan.photos.filter(row => !row.isStock).map(row => row.url), ...plan.destinations.flatMap(d => d.items.map(item => item.photoUrl)), ...plan.photos.map(row => row.url)].find(usable)
+      const where = plan.destinations.find(d => d.name !== 'Destination to decide')
+      const photo = own ?? (where ? await fetchStockPhoto(`${plan.title} ${where.name} ${where.country ?? ''} travel`).catch(() => null) : null)
+      return { id: plan.id, title: plan.title || 'Untitled trip', places: plan.destinations.reduce((sum, d) => sum + d._count.items, 0), photo: usable(photo) ? photo : null }
+    })),
   })) : null
   return <TestPlanner usualTravelers={usual} key={`${chat?.id ?? `new:${tripId ?? ''}`}:${ask ?? ''}`} landing={landing} initialDraft={initialDraft} fromPlanner={from === 'planner'} history={history} chat={chat && { id: chat.id, turns: chat.turns as unknown as Turn[] }} trip={trip && plannerTripProps(trip)} />
 }
