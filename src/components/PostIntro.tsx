@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, ChevronRight, FileText, Mail, PenLine } from 'lucide-react'
 import CopyButton from '@/components/ui/CopyButton'
@@ -16,7 +16,7 @@ const WAYS = [
   { key: 'hand', Icon: PenLine, title: 'Add it by hand', text: 'Search for each place yourself.' },
 ] as const
 
-// The first time someone taps Post: a few cards, one per tap of Next, on the three ways to bring in a trip they've
+// The first time someone taps Post: a few cards (Next, or swipe; each way on the first card opens its own) on the three ways to bring in a trip they've
 // already been on (upload notes, email it in, add it by hand), ending on those three as choices. Skip, or reaching
 // the last card, marks it seen; after that Post opens straight to the usual sheet. onDone: back to that sheet
 // (picking one of their unposted trips instead).
@@ -44,10 +44,11 @@ export default function PostIntro({ onDone, hasTrips }: { onDone: () => void; ha
       <h2 className="type-title">Three ways to post a trip you’ve been on</h2>
       <p className="mt-2 text-base text-muted">Bring in the places you went, add your pictures, then post it. Here’s each way.</p>
       <ul className="mt-4 space-y-3">
-        {WAYS.map(({ key, Icon, title, text }, i) => <li key={key} className="panel-hint flex items-center gap-3 p-4">
+        {WAYS.map(({ key, Icon, title, text }, i) => <li key={key} className="panel-hint"><button type="button" onClick={() => setStep(i + 1)} className="flex w-full items-center gap-3 p-4 text-left">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-link/10 text-link"><Icon size={18} /></span>
-          <span className="min-w-0"><span className="block font-semibold text-ink">{i + 1}. {title}</span><span className="block text-sm text-muted">{text}</span></span>
-        </li>)}
+          <span className="min-w-0 flex-1"><span className="block font-semibold text-ink">{i + 1}. {title}</span><span className="block text-sm text-muted">{text}</span></span>
+          <ChevronRight size={18} className="shrink-0 text-link" />
+        </button></li>)}
       </ul>
     </>,
     <>
@@ -86,8 +87,17 @@ export default function PostIntro({ onDone, hasTrips }: { onDone: () => void; ha
     </>,
   ]
 
+  // Swipe left for the next card, right for the one before (a mostly sideways swipe, so scrolling isn't caught).
+  const touch = useRef<{ x: number; y: number } | null>(null)
   return <div>
-    <div className="min-h-80">{cards[step]}</div>
+    <div className="min-h-80" onTouchStart={event => { touch.current = { x: event.touches[0].clientX, y: event.touches[0].clientY } }}
+      onTouchEnd={event => {
+        const start = touch.current; touch.current = null
+        if (!start) return
+        const dx = event.changedTouches[0].clientX - start.x, dy = event.changedTouches[0].clientY - start.y
+        if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+        setStep(current => Math.max(0, Math.min(cards.length - 1, current + (dx < 0 ? 1 : -1))))
+      }}>{cards[step]}</div>
     <div aria-hidden="true" className="flex justify-center gap-2 pt-5">
       {cards.map((_, i) => <span key={i} className={`size-2 rounded-full ${i === step ? 'bg-ink' : 'bg-line'}`} />)}
     </div>
