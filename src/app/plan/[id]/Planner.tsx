@@ -168,17 +168,6 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // The circles stay pinned while you scroll, but what they open sits under them at the top of the page. Scrolled
   // down, it would open out of sight (and on iPhone push the page down), so bring it up just under the circles.
   const actionsRef = useRef<HTMLDivElement>(null)
-  // The Post button at the end of the trip: while it's off screen, a copy floats above the bottom bar (people never
-  // scrolled down to it).
-  const endPostRef = useRef<HTMLDivElement>(null)
-  const [endPostShown, setEndPostShown] = useState(false)
-  useEffect(() => {
-    const end = endPostRef.current
-    if (!end) return
-    const observer = new IntersectionObserver(entries => setEndPostShown(entries.some(entry => entry.isIntersecting)))
-    observer.observe(end)
-    return () => observer.disconnect()
-  }, [])
   const panelsRef = useRef<HTMLDivElement>(null)
   const topPanelOpen = adding?.at === 'top' || sortingPhotos || importing
   useEffect(() => {
@@ -353,7 +342,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     {/* The end of the trip: Post trip across the page, then one row for the PDF (with private transport and booking
         details), a copy as a new plan (going back somewhere) and deleting it (the creator's). Someone else on a group
         trip posts their own version: their stars and photos. */}
-    <div ref={endPostRef} className="mt-8 space-y-3 border-t border-line pt-5">
+    <div className="mt-8 space-y-3 border-t border-line pt-5">
       {trip.visibility !== 'draft' ? null
         : trip.isOwner === false ? <button type="button" disabled={publishing} onClick={() => void postMine()} title="Post your version: your stars and photos" className="btn btn-primary w-full"><Send size={18} />Post yours</button>
         : <button type="button" disabled={publishing} onClick={() => { if (!places.length) { askForPlace(); return } openPostBox() }} className="btn btn-primary w-full"><Send size={18} />Post trip</button>}
@@ -363,11 +352,6 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
       </div>
     </div>
     {trip.visibility === 'draft' && publishFormat && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-ink/50 px-4 py-6 [grid-template-columns:minmax(0,1fr)]" role="dialog" aria-modal="true" aria-labelledby="publish-format-heading"><div className="panel w-full max-w-md p-5 shadow-pop"><div className="flex items-start justify-between gap-4"><div><h2 id="publish-format-heading" className="type-title">A few more details</h2><p className="mt-1 text-sm text-muted">Add a few details before sharing your trip.</p></div><button type="button" onClick={() => setPublishFormat(null)} className="text-title leading-none text-muted" aria-label="Close">×</button></div><div className="mt-5 space-y-5">{allPhotos.length > 0 && <fieldset><legend className="mb-1 text-sm font-semibold text-link">Choose cover photo</legend><p className="mb-1 text-xs text-muted">The photo people see first. Scroll sideways to see them all.</p><CoverPhotoPicker photos={allPhotos} value={publishCover} onChange={url => { setPublishCover(url); setPublishFocus(null) }} />{publishCover && <div className="mt-2"><CoverFramer url={publishCover} value={publishFocus} onChange={setPublishFocus} /></div>}</fieldset>}<fieldset><legend className="mb-2 text-sm font-semibold text-link">Who was it with?</legend><div className="flex flex-wrap gap-2">{AUDIENCES.map(option => <button key={option.id} type="button" aria-pressed={publishAudience === option.id} onClick={() => setPublishAudience(option.id)} className="chip">{option.label}</button>)}</div></fieldset><TripExtras budget={publishBudget} onBudget={setPublishBudget} rating={publishRating} onRating={setPublishRating} legendClass="mb-2 text-sm font-semibold text-link" />{/* Why posting didn't go through, right above the button (it used to show behind this box). */}{publishMessage && <p role="alert" className="rounded-xl bg-cream p-3 text-sm text-danger">{publishMessage}{!places.length && <> <button type="button" onClick={() => { setPublishFormat(null); setPublishMessage(''); setTab('places'); setImporting(false); setAdding({ at: 'top' }) }} className="font-semibold text-link underline underline-offset-2">Add a place</button></>}</p>}<button type="button" disabled={publishing} onClick={() => void continueToPost(publishFormat)} className="btn btn-primary w-full">{publishing ? 'Posting…' : 'Post trip'}</button></div></div></div>}
-    {trip.visibility === 'draft' && !endPostShown && !publishFormat && <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--app-bottom-clearance)+0.75rem)] z-30 mx-auto flex max-w-2xl justify-center px-4">
-      {trip.isOwner === false
-        ? <button type="button" disabled={publishing} onClick={() => void postMine()} title="Post your version: your stars and photos" className="btn btn-primary pointer-events-auto shadow-pop"><Plus size={18} />Post yours</button>
-        : <button type="button" disabled={publishing} onClick={() => { if (!places.length) { askForPlace(); return } openPostBox() }} className="btn btn-primary pointer-events-auto shadow-pop"><Plus size={18} />Post</button>}
-    </div>}
     {been && trip.visibility === 'draft' && trip.isOwner !== false && places.length > 0 && !publishFormat && <ForgotToPost tripId={trip.id} onPost={openPostBox} />}
     {photosPrompt && <PhotosPrompt tripId={trip.id} pile={photoPile} places={places} missing={withoutPhotos.length} onClose={() => setPhotosPrompt(false)} onNext={() => void afterPhotos()} posting={publishing} last={!unrated.length} />}
     {unratedPrompt && <UnratedPrompt places={places.filter(place => unratedPrompt.includes(place.id))} onClose={() => setUnratedPrompt(null)} onPost={() => void postNow()} posting={publishing} />}
