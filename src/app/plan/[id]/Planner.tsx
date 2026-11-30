@@ -199,9 +199,9 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   const maxDay = Math.max(trip.durationDays ?? 0, ...scheduled, totalDays(trip.destinations), 1)
   const withoutPhotos = places.filter(place => place.type !== 'transport' && !place.photos.length && getRecommendation(place.tags) !== 'option')
   const unrated = places.filter(place => place.type !== 'transport' && !place.rating && getRecommendation(place.tags) !== 'option')
-  function renderPlace(place: Place & { destination: string; destinationName: string; destinationId: string }) { return <PlaceRow key={place.id} tripId={trip.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} /> }
+  function renderPlace(place: Place & { destination: string; destinationName: string; destinationId: string }) { return <PlaceRow key={place.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} /> }
   // Day by day: the same card with a quick Time setting under it.
-  function renderDayPlace(place: Place & { destination: string; destinationName: string; destinationId: string }) { return <PlaceRow key={place.id} tripId={trip.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} dayTime /> }
+  function renderDayPlace(place: Place & { destination: string; destinationName: string; destinationId: string }) { return <PlaceRow key={place.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} dayTime /> }
   function addForm(at: string) { return adding?.at === at && !importing ? <AddPlace key={at} trip={trip} maxDay={maxDay} initialDestination={adding.destination} initialDestinationId={adding.destinationId} initialDay={adding.day} onClose={() => setAdding(null)} /> : null }
   function categorySections(items: typeof places) {
     return categories.map(category => { const inCategory = items.filter(p => p.type === category.value); return inCategory.length > 0 && <section key={category.value} className="mb-7"><div className={`${styles.categoryHeading} ${styles[category.value]}`}><h3><span className={styles.categoryIcon}><category.Icon size={17} /></span>{category.label}</h3><span className={styles.count}>{inCategory.length} {inCategory.length === 1 ? 'place' : 'places'}</span></div><div className="space-y-3">{inCategory.map(renderPlace)}</div></section> })
@@ -334,7 +334,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
           {!!trip.durationDays && trip.durationDays > 1 && <DeleteDay tripId={trip.id} day={day} places={dayPlaces.length} />}</section> })}
         {!!trip.durationDays && <AddDay tripId={trip.id} days={trip.durationDays} />}
         <section><h2 className={styles.dayHeading}>Unscheduled</h2>
-          <div className="space-y-3">{places.filter(p => p.day === null).map(place => trip.durationDays ? <PlaceRow key={place.id} tripId={trip.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} dayChips={trip.durationDays} dayRange={ranges.get(place.destinationId)} /> : renderPlace(place))}</div>{places.length > 0 && places.every(p => p.day !== null) && <p className="text-sm text-muted">All your places have a day.</p>}{!places.length && <p className="text-sm text-muted">Places you haven’t put on a day yet show here.</p>}</section>
+          <div className="space-y-3">{places.filter(p => p.day === null).map(place => trip.durationDays ? <PlaceRow key={place.id} tripStart={trip.start} place={place} maxDay={maxDay} destinationChoices={destinations.map(d => ({ id: d.id, name: d.name }))} dayChips={trip.durationDays} dayRange={ranges.get(place.destinationId)} /> : renderPlace(place))}</div>{places.length > 0 && places.every(p => p.day !== null) && <p className="text-sm text-muted">All your places have a day.</p>}{!places.length && <p className="text-sm text-muted">Places you haven’t put on a day yet show here.</p>}</section>
       </>}
     </section>
     {/* Group trips: the trip's own chat, at the bottom. */}
@@ -491,7 +491,7 @@ function IdeaFrom({ source }: { source: PlaceSource }) {
     : <span className="font-semibold text-ink-soft">{label}</span>}</p>
 }
 
-function PlaceRow({ tripId, tripStart, place, maxDay, destinationChoices, dayChips, dayRange, dayTime = false }: { dayTime?: boolean; tripStart?: string; tripId: string; place: Place & { destination: string; destinationName: string; destinationId: string }; maxDay: number; destinationChoices: { id: string; name: string }[]; dayChips?: number; dayRange?: DayRange }) {
+function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayRange, dayTime = false }: { dayTime?: boolean; tripStart?: string; place: Place & { destination: string; destinationName: string; destinationId: string }; maxDay: number; destinationChoices: { id: string; name: string }[]; dayChips?: number; dayRange?: DayRange }) {
   const dayName = useContext(DayNames)
   const group = useContext(GroupTrip)
   const router = useRouter()
@@ -546,7 +546,11 @@ function PlaceRow({ tripId, tripStart, place, maxDay, destinationChoices, dayChi
   <article id={`place-${place.id}`} className={`${planningStyles.place} ${styles[category.value]} scroll-mt-40`}>
       {/* Tapping the photo or text opens the place with its full notes and details. */}
       <div role="button" tabIndex={0} aria-label={`Open ${place.name}`} onClick={() => { if (!editing) openEditor() }} onKeyDown={event => { if (!editing && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openEditor() } }} className={`${styles.card} ${planningStyles.card} cursor-pointer`}>
-      <PlacePhoto itemId={place.id} name={place.name} photos={place.photos} onAddress={setFoundAddress} thumbnailClass={styles.thumbnail} fallback={<div className={styles.keepsake} aria-hidden="true"><span>{category.eyebrow}</span><Icon size={28} strokeWidth={1} /><span>{place.name.split(/\s+/).map(word => word[0]).slice(0, 3).join('')}</span></div>} />
+      {/* Where it came from (Idea from …) sits under the photo, so the text beside it is shorter. */}
+      <div className={styles.thumbnail}>
+        <PlacePhoto itemId={place.id} name={place.name} photos={place.photos} onAddress={setFoundAddress} thumbnailClass="block w-full" fallback={<div className={styles.keepsake} aria-hidden="true"><span>{category.eyebrow}</span><Icon size={28} strokeWidth={1} /><span>{place.name.split(/\s+/).map(word => word[0]).slice(0, 3).join('')}</span></div>} />
+        {place.source && <IdeaFrom source={place.source} />}
+      </div>
       <div className={styles.cardBody}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className={styles.eyebrow}>{category.eyebrow}</p>
@@ -564,11 +568,8 @@ function PlaceRow({ tripId, tripStart, place, maxDay, destinationChoices, dayChi
         {editing ? place.notes && <p className={styles.note}>{place.notes}</p> : <PlaceCardNotes itemId={place.id} name={place.name} notes={place.notes} />}
         {/* Private booking details: only you see these (and they're in your itinerary PDF). */}
         {place.bookingDetails && <p className="mt-1 flex items-start gap-1 text-xs text-muted [overflow-wrap:anywhere]"><LockKeyhole size={12} className="mt-0.5 shrink-0" />{place.bookingDetails}</p>}
-        {place.source && <IdeaFrom source={place.source} />}
         {/* Group trips: who added it (when it wasn't you). */}
         {place.addedBy && <p className="mt-1 text-xs text-muted">Added by {place.addedBy.split(' ')[0]}</p>}
-        {/* Opens this trip's AI chat with a question about this place ready to finish. */}
-        <Link href={`/plan/${tripId}?chat=open&ask=${place.id}`} scroll={false} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} className="relative z-[2] mt-2 inline-flex items-center gap-1 text-xs font-semibold text-link underline-offset-2 hover:underline"><Sparkles size={12} />Ask AI about this place</Link>
         {place.type === 'transport' && <PlacePrivacy itemId={place.id} on={place.tags.includes(PRIVATE_TAG)} />}
       </div>
     </div>
