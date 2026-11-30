@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Compass, CalendarDays, ChevronDown, FileText, Plus, Upload, X } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import { ArrowRight, Compass, CalendarDays, ChevronDown, FileText, Plus, Upload, X } from 'lucide-react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { copyStoryToPlan } from '@/actions/stories'
 import PlacesAutocomplete from '@/components/PlacesAutocomplete'
 import { startPlan, copyPlaceToPlan } from '@/actions/planning'
@@ -43,7 +43,15 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
   const [audience, setAudience] = useState('family')
   // "Import notes or a file" opens here, under the buttons; places are read before the plan is made, so
   // notes with no places don't leave an empty plan behind.
-  const [importOpen, setImportOpen] = useState(initialImport)
+  // Import is its own screen at ?import=1, so the app's Back button (or swiping back) returns to the trip form.
+  const searchParams = useSearchParams()
+  const pathname = usePathname()
+  const importOpen = searchParams.get('import') === '1' || (initialImport && !searchParams.has('import'))
+  function openImport() {
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('import', '1')
+    router.push(`${pathname}?${params}`, { scroll: false })
+  }
   const [notes, setNotes] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [stage, setStage] = useState('')
@@ -103,10 +111,11 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
     finally { busy.current = false; setSaving(false); setStage('') }
   }} className="space-y-5">
     {/* Import an itinerary or notes opens its own screen (#200): people tapped it again and again when it only opened a
-        section further down. Back returns to the trip form; the form stays in the page (hidden) so its fields still submit. */}
+        section further down. The app's Back returns to the trip form; the form stays in the page (hidden) so its fields
+        still submit. */}
     {!importOpen && <div className="relative pt-5">
       <span aria-hidden="true" className="absolute right-6 top-0 z-[1] rounded-full bg-mist px-3 py-1 text-xs font-medium text-ink shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[6px] after:border-t-[6px] after:border-x-transparent after:border-t-mist">Have an itinerary already?</span>
-      <button type="button" aria-expanded={importOpen} aria-controls="new-plan-import" disabled={saving} onClick={() => setImportOpen(open => !open)} className="flex w-full items-center gap-4 rounded-2xl border border-mist-line bg-mist p-4 text-left text-ink transition-colors hover:bg-mist-strong disabled:opacity-60">
+      <button type="button" aria-expanded={importOpen} aria-controls="new-plan-import" disabled={saving} onClick={openImport} className="flex w-full items-center gap-4 rounded-2xl border border-mist-line bg-mist p-4 text-left text-ink transition-colors hover:bg-mist-strong disabled:opacity-60">
         <FileText size={28} strokeWidth={1.5} className="shrink-0 text-link" />
         <span className="min-w-0 flex-1"><span className="block text-base font-medium sm:text-lg">Import an itinerary or notes</span><span className="mt-0.5 block text-label font-medium uppercase tracking-caps text-muted">PDF, doc, text or screenshot</span></span>
         <ArrowRight size={22} className={`shrink-0 text-link transition-transform ${importOpen ? 'rotate-90' : ''}`} />
@@ -115,7 +124,6 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
     {/* A one-time tip: an AI assistant can send you an itinerary to import. */}
     <AiAgentTip hidden={importOpen} />
     {importOpen && <fieldset disabled={saving} id="new-plan-import" className="space-y-4">
-        <button type="button" onClick={() => setImportOpen(false)} className="inline-flex items-center gap-1 text-sm font-semibold text-link"><ArrowLeft size={16} />Back</button>
         <h2 className="type-title">Import an itinerary or notes</h2>
         <div className="panel space-y-4 p-4">
         {/* Kept short so the import button shows without scrolling on a phone: a slim file row, then a small notes box. */}
