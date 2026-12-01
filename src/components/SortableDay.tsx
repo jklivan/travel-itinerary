@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type KeyboardEventHandler, type MouseEventHandler, type ReactNode, type TouchEventHandler } from 'react'
 import { useRouter } from 'next/navigation'
-import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, getFirstCollision, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { movePlaceToDay, setDayOrder, undoPlaceMove, type PlaceDayBefore } from '@/actions/planning'
@@ -22,13 +22,6 @@ function dayOf(lists: Days, id: string): number | null {
   return null
 }
 
-// Over a place when the finger is on one; over a day's empty space otherwise; else the nearest.
-const collision: CollisionDetection = args => {
-  const within = pointerWithin(args)
-  const place = within.find(hit => !String(hit.id).startsWith('day:'))
-  return place ? [place] : within.length ? within : closestCorners(args)
-}
-
 // days: each day's places in the order shown. name: a place's name (Undo note); label: a day's name ("Wed, Dec 23");
 // overlay: a place's card on its own: under your finger while dragging, and in a day it was dragged into until the
 // save lands.
@@ -43,6 +36,18 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
   const dragEnded = useRef(0)
   const from = useRef<number | null>(null)
   const lists = live ?? days
+  // What the pointer is over: a day, and within a day that has places, the place nearest it (so the others make room
+  // and it drops between them); an empty day itself.
+  const collision: CollisionDetection = args => {
+    const hits = pointerWithin(args)
+    const over = getFirstCollision(hits.length ? hits : rectIntersection(args), 'id')
+    if (over === null) return []
+    const id = String(over)
+    if (!id.startsWith('day:')) return [{ id: over }]
+    const inDay = lists[Number(id.slice(4))] ?? []
+    if (!inDay.length) return [{ id: over }]
+    return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter(container => inDay.includes(String(container.id))) })
+  }
   // The server's days changed (the save landed): show them.
   const serverKey = JSON.stringify(days)
   const [seen, setSeen] = useState(serverKey)
