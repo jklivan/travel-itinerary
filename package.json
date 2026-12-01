@@ -12,12 +12,16 @@
     "ios:sync": "npx cap sync ios",
     "ios:preview": "POSTCARD_APP_URL=https://postcard-travel-preview.vercel.app npx cap sync ios",
     "ios:open": "npx cap open ios",
+    "android:sync": "npx cap sync android",
+    "android:preview": "POSTCARD_APP_URL=https://postcard-travel-preview.vercel.app npx cap sync android",
+    "android:open": "npx cap open android",
     "postinstall": "prisma generate"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
     "@capacitor-community/contacts": "^8.0.0",
     "@capacitor-community/in-app-review": "^8.0.0",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/cli": "^8.5.0",
     "@capacitor/core": "^8.5.0",

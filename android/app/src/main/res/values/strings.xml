@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Postcard</string>
+    <string name="title_activity_main">Postcard</string>
+    <string name="package_name">com.joshuaklivan.travelitineraryapp</string>
+    <string name="custom_url_scheme">com.joshuaklivan.travelitineraryapp</string>
+</resources>

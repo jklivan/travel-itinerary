@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Opening the app: Postcard's navy with the compass, like the iPhone app. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/ic_launcher_background" />
+    <item android:width="120dp" android:height="103dp" android:gravity="center" android:drawable="@drawable/splash_mark" />
+</layer-list>

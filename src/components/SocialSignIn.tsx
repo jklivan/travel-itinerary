@@ -20,8 +20,10 @@ export default function SocialSignIn({ tripId, next = '' }: { tripId: string; ne
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
+    // The apps sign in natively (Google blocks its web sign-in inside apps). The Android app doesn't yet (it needs its
+    // Google and Apple sign-in set up), so it shows email sign-in only.
     if (Capacitor.isNativePlatform()) {
-      if (Capacitor.isPluginAvailable('SocialLogin')) { setNative(true); setAvailable(['apple', 'google']) }
+      if (Capacitor.getPlatform() === 'ios' && Capacitor.isPluginAvailable('SocialLogin')) { setNative(true); setAvailable(['apple', 'google']) }
       return
     }
     fetch('/api/auth/providers').then(response => response.json()).then((providers: Record<string, unknown>) => setAvailable(Object.keys(providers))).catch(() => {})
