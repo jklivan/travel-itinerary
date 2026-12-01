@@ -8,7 +8,8 @@ import { CSS } from '@dnd-kit/utilities'
 import { movePlaceToDay, setDayOrder, undoPlaceMove, type PlaceDayBefore } from '@/actions/planning'
 
 // A trip's days, day by day: press and hold a place to move it up or down its day, or onto another day (the page
-// scrolls while you drag near its top or bottom). Moving to another day saves the day, and on a trip with dates the
+// scrolls while you drag near its top or bottom tenth; the usual fifth scrolled away from a day you aimed for near the
+// bottom of a phone). Moving to another day saves the day, and on a trip with dates the
 // place's date, with an Undo for a slip.
 type Days = Record<number, string[]>
 // drop: where a place dragged from another day will land (that day, before its place at this position).
@@ -116,7 +117,7 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
     })
   }
   return <AreaContext.Provider value={{ lists, dragging, drop, dragEnded, card: overlay }}>
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setDrop(null) }}>
+    <DndContext sensors={sensors} collisionDetection={collision} autoScroll={{ threshold: { x: 0, y: 0.1 } }} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setDrop(null) }}>
       {children}
       {/* Under the finger, just the place's name: the whole card is about a screen tall on a phone and hid the days
           below it. */}
