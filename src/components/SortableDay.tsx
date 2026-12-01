@@ -24,8 +24,7 @@ function dayOf(lists: Days, id: string): number | null {
 }
 
 // days: each day's places in the order shown. name: a place's name (Undo note); label: a day's name ("Wed, Dec 23");
-// overlay: a place's card on its own: under your finger while dragging, and in a day it was dragged into until the
-// save lands.
+// overlay: a place's card on its own, shown in a day it was dragged into until the save lands.
 export function DayDragArea({ tripId, days, name, label, overlay, children }: { tripId: string; days: Days; name: (id: string) => string; label: (day: number) => string; overlay: (id: string) => ReactNode; children: ReactNode }) {
   const router = useRouter()
   // The days as dragged, while a drag or its save is under way; otherwise the server's.
@@ -119,7 +118,9 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
   return <AreaContext.Provider value={{ lists, dragging, drop, dragEnded, card: overlay }}>
     <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setDrop(null) }}>
       {children}
-      <DragOverlay>{dragging ? <div className="scale-[1.02] rounded-2xl shadow-pop">{overlay(dragging)}</div> : null}</DragOverlay>
+      {/* Under the finger, just the place's name: the whole card is about a screen tall on a phone and hid the days
+          below it. */}
+      <DragOverlay>{dragging ? <div className="panel max-w-xs px-4 py-3 text-sm font-semibold text-ink shadow-pop">{name(dragging)}</div> : null}</DragOverlay>
     </DndContext>
     {(note || error) && <div role="status" className="panel-hint fixed inset-x-4 bottom-24 z-30 mx-auto flex max-w-md items-center justify-between gap-3 p-3 text-sm">
       <span className={error ? 'text-danger' : 'text-ink'}>{error || note?.text}</span>
