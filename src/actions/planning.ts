@@ -282,6 +282,54 @@ export async function setPlaceDay(itemId: string, day: number | null): Promise<R
   } catch { return { error: 'Could not move this place. Please try again.' } }
 }
 
+// Dragging a place onto another day (components/SortableDay): it goes on that day in the order it was dropped, and on a
+// trip with dates its date moves with it (a hotel's check-out too, keeping its nights), so the card doesn't show one
+// day under another. `order`: the day's places in their new order. Returns where it was, for Undo.
+export type PlaceDayBefore = { day: number | null; date: string | null; endDate: string | null }
+export async function movePlaceToDay(tripId: string, itemId: string, day: number, order: string[]): Promise<Result & { before?: PlaceDayBefore; date?: string | null }> {
+  const userId = (await auth())?.user?.id
+  if (!userId) return { error: 'Please sign in.' }
+  if (!Number.isInteger(day) || day < 1 || day > 365 || !Array.isArray(order) || !order.includes(itemId) || order.length > 200 || order.some(id => typeof id !== 'string') || new Set(order).size !== order.length) return { error: 'Could not move this place.' }
+  try {
+    const trip = await prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { durationDays: true, datesFlexible: true, startDate: true } })
+    if (!trip || (trip.durationDays && day > trip.durationDays)) return { error: unavailable }
+    const item = await prisma.destItem.findFirst({ where: { id: itemId, destination: { itineraryId: tripId } }, select: { destinationId: true, dayIndex: true, date: true, endDate: true } })
+    if (!item || await prisma.destItem.count({ where: { id: { in: order }, destination: { itineraryId: tripId } } }) !== order.length) return { error: unavailable }
+    const iso = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null
+    const zeroBased = await prisma.destItem.count({ where: { destinationId: item.destinationId, dayIndex: 0, type: { not: 'hotel' } } })
+    const before: PlaceDayBefore = { day: item.dayIndex === null ? null : item.dayIndex + (zeroBased ? 1 : 0), date: iso(item.date), endDate: iso(item.endDate) }
+    // The day's date on a dated trip; a place with a date takes it (its end date moves by as many days).
+    const dayDate = trip.datesFlexible ? null : new Date(trip.startDate.getTime() + (day - 1) * 86_400_000)
+    const shift = dayDate && item.date ? Math.round((dayDate.getTime() - item.date.getTime()) / 86_400_000) : 0
+    const dates = shift ? { date: dayDate!, ...(item.endDate ? { endDate: new Date(item.endDate.getTime() + shift * 86_400_000) } : {}) } : {}
+    await prisma.$transaction(async tx => {
+      if (zeroBased) await tx.destItem.updateMany({ where: { destinationId: item.destinationId, dayIndex: { not: null } }, data: { dayIndex: { increment: 1 } } })
+      await tx.destItem.update({ where: { id: itemId }, data: { dayIndex: day, ...dates } })
+      await Promise.all(order.map((id, index) => tx.destItem.update({ where: { id }, data: { order: index } })))
+    })
+    refresh(tripId, userId)
+    return { success: true, before, date: shift ? iso(dayDate) : before.date }
+  } catch { return { error: 'Could not move this place. Please try again.' } }
+}
+
+// Undo for a drag onto another day: the place goes back to its day and dates, slotted into that day.
+export async function undoPlaceMove(tripId: string, itemId: string, before: PlaceDayBefore): Promise<Result> {
+  const userId = (await auth())?.user?.id
+  if (!userId) return { error: 'Please sign in.' }
+  if (!before || (before.day !== null && (!Number.isInteger(before.day) || before.day < 1 || before.day > 365)) || [before.date, before.endDate].some(value => value !== null && !isDate(value))) return { error: 'Could not undo.' }
+  try {
+    const owned = { id: itemId, destination: { itinerary: { id: tripId, ...canEdit(userId) } } }
+    if (!await prisma.destItem.count({ where: owned })) return { error: unavailable }
+    const toDate = (value: string | null) => value ? new Date(`${value}T00:00:00Z`) : null
+    await prisma.$transaction(async tx => {
+      await tx.destItem.updateMany({ where: owned, data: { dayIndex: before.day, date: toDate(before.date), endDate: toDate(before.endDate) } })
+      if (before.day !== null) await slotIntoDay(tx, tripId, before.day, [itemId])
+    })
+    refresh(tripId, userId)
+    return { success: true }
+  } catch { return { error: 'Could not undo. Please try again.' } }
+}
+
 // Day by day: a place's time ("19:30", or null to clear). The day's timed places then sit in time order, in the
 // slots timed places already had, so untimed places keep their spots.
 export async function setPlaceTime(itemId: string, time: string | null): Promise<Result> {

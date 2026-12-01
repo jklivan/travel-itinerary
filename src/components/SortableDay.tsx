@@ -1,58 +1,137 @@
 'use client'
 
-import { createContext, useContext, useRef, useState, useTransition, type KeyboardEventHandler, type MouseEventHandler, type ReactNode, type TouchEventHandler } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type KeyboardEventHandler, type MouseEventHandler, type ReactNode, type TouchEventHandler } from 'react'
 import { useRouter } from 'next/navigation'
-import { DndContext, closestCenter, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCorners, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { setDayOrder } from '@/actions/planning'
+import { movePlaceToDay, setDayOrder, undoPlaceMove, type PlaceDayBefore } from '@/actions/planning'
 
-// When the last drag ended, so the click that follows letting go doesn't also open the card.
-const DragEnded = createContext<{ current: number }>({ current: 0 })
+// A trip's days, day by day: press and hold a place to move it up or down its day, or onto another day (the page
+// scrolls while you drag near its top or bottom). Moving to another day saves the day, and on a trip with dates the
+// place's date, with an Undo for a slip.
+type Days = Record<number, string[]>
+type Area = { lists: Days; dragging: string | null; dragEnded: { current: number }; card: (id: string) => ReactNode }
+const AreaContext = createContext<Area | null>(null)
+const dayKey = (day: number) => `day:${day}`
 
-function Row({ id, name, children }: { id: string; name: string; children: ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
-  const dragEnded = useContext(DragEnded)
-  // Press and hold anywhere on the card to pick it up (a quick tap, scroll or swipe still works as before). The
-  // keyboard moves it with a button that only shows when it has focus.
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
-    onMouseDown={listeners?.onMouseDown as MouseEventHandler | undefined} onTouchStart={listeners?.onTouchStart as TouchEventHandler | undefined}
-    onClickCapture={event => { if (Date.now() - dragEnded.current < 400) { event.preventDefault(); event.stopPropagation() } }}
-    className={`relative select-none [-webkit-touch-callout:none] [&_input]:select-text [&_textarea]:select-text ${isDragging ? 'z-10 scale-[1.02] rounded-2xl shadow-pop' : ''}`}>
-    <button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={listeners?.onKeyDown as KeyboardEventHandler | undefined} aria-label={`Move ${name}`} className="sr-only focus:not-sr-only focus:mb-2 focus:text-sm focus:text-link">Move {name}</button>
-    {children}
-  </div>
+// Which day a place or a day's drop area is in.
+function dayOf(lists: Days, id: string): number | null {
+  if (id.startsWith('day:')) return Number(id.slice(4))
+  for (const [day, ids] of Object.entries(lists)) if (ids.includes(id)) return Number(day)
+  return null
 }
 
-// One day's places in order. Press and hold a place to move it up or down the day; the new order is saved.
-export default function SortableDay<T extends { id: string; name: string }>({ tripId, places, render }: { tripId: string; places: T[]; render: (place: T) => ReactNode }) {
+// Over a place when the finger is on one; over a day's empty space otherwise; else the nearest.
+const collision: CollisionDetection = args => {
+  const within = pointerWithin(args)
+  const place = within.find(hit => !String(hit.id).startsWith('day:'))
+  return place ? [place] : within.length ? within : closestCorners(args)
+}
+
+// days: each day's places in the order shown. name: a place's name (Undo note); label: a day's name ("Wed, Dec 23");
+// overlay: a place's card on its own: under your finger while dragging, and in a day it was dragged into until the
+// save lands.
+export function DayDragArea({ tripId, days, name, label, overlay, children }: { tripId: string; days: Days; name: (id: string) => string; label: (day: number) => string; overlay: (id: string) => ReactNode; children: ReactNode }) {
   const router = useRouter()
-  const [order, setOrder] = useState<string[] | null>(null)
+  // The days as dragged, while a drag or its save is under way; otherwise the server's.
+  const [live, setLive] = useState<Days | null>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [note, setNote] = useState<{ id: string; text: string; before: PlaceDayBefore } | null>(null)
   const [error, setError] = useState('')
   const [, startTransition] = useTransition()
   const dragEnded = useRef(0)
-  // A local order only while a save is on its way; otherwise the server's.
-  const ids = order && order.length === places.length && order.every(id => places.some(place => place.id === id)) ? order : places.map(place => place.id)
-  const byId = new Map(places.map(place => [place.id, place]))
+  const from = useRef<number | null>(null)
+  const lists = live ?? days
+  // The server's days changed (the save landed): show them.
+  const serverKey = JSON.stringify(days)
+  const [seen, setSeen] = useState(serverKey)
+  if (seen !== serverKey) { setSeen(serverKey); if (!dragging) setLive(null) }
+  useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 8000); return () => clearTimeout(timer) }, [note])
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 400, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
-  function onDragEnd({ active, over }: DragEndEvent) {
-    dragEnded.current = Date.now()
-    if (!over || active.id === over.id) return
-    const next = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)))
-    setOrder(next); setError('')
-    startTransition(async () => {
-      const result = await setDayOrder(tripId, next).catch(() => ({ error: 'Could not reorder. Please try again.' }))
-      if ('error' in result && result.error) { setError(result.error); setOrder(null) } else router.refresh()
+  function onDragStart({ active }: DragStartEvent) {
+    from.current = dayOf(days, String(active.id)); setDragging(String(active.id)); setLive(structuredClone(days)); setError('')
+  }
+  // Crossing into another day: the place joins it where the finger is.
+  function onDragOver({ active, over }: DragOverEvent) {
+    if (!over) return
+    setLive(current => {
+      const now = current ?? days
+      const id = String(active.id), source = dayOf(now, id), target = dayOf(now, String(over.id))
+      if (source === null || target === null || source === target) return current
+      const into = now[target] ?? []
+      const at = String(over.id).startsWith('day:') ? into.length : Math.max(0, into.indexOf(String(over.id)))
+      return { ...now, [source]: now[source].filter(other => other !== id), [target]: [...into.slice(0, at), id, ...into.slice(at)] }
     })
   }
-  return <DragEnded.Provider value={dragEnded}><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now() }}>
-    <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-      <div className="space-y-3">{ids.map(id => { const place = byId.get(id); return place ? <Row key={id} id={id} name={place.name}>{render(place)}</Row> : null })}</div>
-    </SortableContext>
-    {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
-  </DndContext></DragEnded.Provider>
+  function onDragEnd({ active, over }: DragEndEvent) {
+    dragEnded.current = Date.now(); setDragging(null)
+    const id = String(active.id), now = live ?? days, day = dayOf(now, id), start = from.current
+    if (!over || day === null || start === null) { setLive(null); return }
+    let list = now[day]
+    if (!String(over.id).startsWith('day:') && over.id !== active.id && list.includes(String(over.id))) list = arrayMove(list, list.indexOf(id), list.indexOf(String(over.id)))
+    if (day === start && list.join() === days[day].join()) { setLive(null); return }
+    setLive({ ...now, [day]: list })
+    startTransition(async () => {
+      const result = day === start
+        ? await setDayOrder(tripId, list).catch(() => ({ error: 'Could not reorder. Please try again.' }))
+        : await movePlaceToDay(tripId, id, day, list).catch(() => ({ error: 'Could not move this place. Please try again.' }))
+      if ('error' in result && result.error) { setError(result.error); setLive(null); return }
+      const before = (result as { before?: PlaceDayBefore }).before
+      if (day !== start && before) setNote({ id, text: `${name(id)} moved to ${label(day)}.`, before })
+      router.refresh()
+    })
+  }
+  function undo() {
+    if (!note) return
+    const { id, before } = note
+    setNote(null)
+    startTransition(async () => {
+      const result = await undoPlaceMove(tripId, id, before).catch(() => ({ error: 'Could not undo. Please try again.' }))
+      if ('error' in result && result.error) setError(result.error); else router.refresh()
+    })
+  }
+  return <AreaContext.Provider value={{ lists, dragging, dragEnded, card: overlay }}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setLive(null) }}>
+      {children}
+      <DragOverlay>{dragging ? <div className="scale-[1.02] rounded-2xl shadow-pop">{overlay(dragging)}</div> : null}</DragOverlay>
+    </DndContext>
+    {(note || error) && <div role="status" className="panel-hint fixed inset-x-4 bottom-24 z-30 mx-auto flex max-w-md items-center justify-between gap-3 p-3 text-sm">
+      <span className={error ? 'text-danger' : 'text-ink'}>{error || note?.text}</span>
+      {note && !error && <button type="button" onClick={undo} className="min-h-9 shrink-0 font-semibold text-link underline">Undo</button>}
+      {error && <button type="button" onClick={() => setError('')} className="min-h-9 shrink-0 text-link">OK</button>}
+    </div>}
+  </AreaContext.Provider>
+}
+
+function Row({ id, name, children }: { id: string; name: string; children: ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
+  const area = useContext(AreaContext)!
+  // Press and hold anywhere on the card to pick it up (a quick tap, scroll or swipe still works as before). The
+  // keyboard moves it with a button that only shows when it has focus. While it's picked up, a copy follows the finger
+  // and this spot shows where it will land.
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
+    onMouseDown={listeners?.onMouseDown as MouseEventHandler | undefined} onTouchStart={listeners?.onTouchStart as TouchEventHandler | undefined}
+    onClickCapture={event => { if (Date.now() - area.dragEnded.current < 400) { event.preventDefault(); event.stopPropagation() } }}
+    className={`relative select-none [-webkit-touch-callout:none] [&_input]:select-text [&_textarea]:select-text ${isDragging ? 'opacity-40' : ''}`}>
+    <button type="button" ref={setActivatorNodeRef} {...attributes} onKeyDown={listeners?.onKeyDown as KeyboardEventHandler | undefined} aria-label={`Move ${name}`} className="sr-only focus:not-sr-only focus:mb-2 focus:text-sm focus:text-link">Move {name}</button>
+    {children}
+  </div>
+}
+
+// One day's places, in a DayDragArea. empty: what an empty day shows (it still takes a place dropped on it).
+export default function SortableDay<T extends { id: string; name: string }>({ day, places, render, empty }: { day: number; places: T[]; render: (place: T) => ReactNode; empty: ReactNode }) {
+  const area = useContext(AreaContext)!
+  const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) })
+  const byId = new Map(places.map(place => [place.id, place]))
+  const ids = area.lists[day] ?? places.map(place => place.id)
+  return <SortableContext id={dayKey(day)} items={ids} strategy={verticalListSortingStrategy}>
+    <div ref={setNodeRef} className={`min-h-12 rounded-2xl ${isOver && area.dragging && !ids.length ? 'bg-mist' : ''}`}>
+      {ids.length ? <div className="mb-3 space-y-3">{ids.map(id => { const place = byId.get(id); return <Row key={id} id={id} name={place?.name ?? ''}>{place ? render(place) : area.card(id)}</Row> })}</div> : empty}
+    </div>
+  </SortableContext>
 }
