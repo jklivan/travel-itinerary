@@ -9,6 +9,7 @@ import BlockButton from '@/components/BlockButton'
 import UserAvatar from '@/components/UserAvatar'
 import DisconnectAssistant from '@/components/DisconnectAssistant'
 import ForgetLearned from '@/components/ForgetLearned'
+import AddTravelNote from '@/components/AddTravelNote'
 import { healthFrom, learnedFrom, memoryOn } from '@/lib/travelerMemory'
 import MemorySwitch from '@/components/MemorySwitch'
 import { ChevronRight, Mail, Sparkles } from 'lucide-react'
@@ -62,7 +63,8 @@ export default async function SettingsPage() {
             <span className="min-w-0 break-words text-sm">{item.text}<span className="block text-xs text-muted">Health detail · saved with your OK on {new Date(item.consentedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span></span>
             <ForgetLearned item={item.text} />
           </li>)}</ul>
-        : <p className="panel-dashed mt-3 p-3 text-sm text-muted">Nothing yet. Tell the planner things like “we’re vegetarian” or “the kids don’t like museums” and they’ll show up here.</p>}
+        : <p className="panel-dashed mt-3 p-3 text-sm text-muted">Nothing yet. Tell the planner things like “we’re vegetarian” or “the kids don’t like museums”, or add them below, and they’ll show up here.</p>}
+        {remembering && <AddTravelNote />}
       </section>
       {connected.length > 0 && <section className="panel mt-6 p-5" aria-labelledby="assistants-heading">
         <h2 id="assistants-heading" className="type-label text-ink">Connected assistants</h2>
