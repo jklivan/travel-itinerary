@@ -144,6 +144,8 @@ export default async function UserProfilePage({
           <h1 className="type-title">{user.name}</h1>
           {/* Same plain stats line as your own profile. */}
           <p className="mt-1 text-xs text-link"><Link href={`/user/${user.id}/people`} className="hover:underline">{followerCount} follower{followerCount !== 1 ? 's' : ''}</Link> · <Link href={`/user/${user.id}/people?tab=following`} className="hover:underline">{followingCount} following</Link> · {itineraries.length} trip{itineraries.length !== 1 ? 's' : ''}</p>
+          {/* Your own profile: a way to the travel preferences the planner uses (Settings), with kids, with a partner… */}
+          {isOwn && <Link href="/settings#learned-heading" className="mt-1 inline-block text-xs font-semibold text-link hover:underline">How you like to travel →</Link>}
         </div>
         {isOwn && <Link href="/settings" aria-label="Settings" className="btn-icon"><Settings size={18} /></Link>}
         {session?.user && !isOwn && !blocked && (
