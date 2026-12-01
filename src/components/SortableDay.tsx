@@ -11,7 +11,8 @@ import { movePlaceToDay, setDayOrder, undoPlaceMove, type PlaceDayBefore } from 
 // scrolls while you drag near its top or bottom). Moving to another day saves the day, and on a trip with dates the
 // place's date, with an Undo for a slip.
 type Days = Record<number, string[]>
-type Area = { lists: Days; dragging: string | null; dragEnded: { current: number }; card: (id: string) => ReactNode }
+// drop: where a place dragged from another day will land (that day, before its place at this position).
+type Area = { lists: Days; dragging: string | null; drop: { day: number; at: number } | null; dragEnded: { current: number }; card: (id: string) => ReactNode }
 const AreaContext = createContext<Area | null>(null)
 const dayKey = (day: number) => `day:${day}`
 
@@ -30,20 +31,18 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
   // The days as dragged, while a drag or its save is under way; otherwise the server's.
   const [live, setLive] = useState<Days | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ day: number; at: number } | null>(null)
   const [note, setNote] = useState<{ id: string; text: string; before: PlaceDayBefore } | null>(null)
   const [error, setError] = useState('')
   const [, startTransition] = useTransition()
   const dragEnded = useRef(0)
   const from = useRef<number | null>(null)
   const lists = live ?? days
-  // What the pointer is over: within a day that has places, the place nearest it (so the others make room and it drops
-  // between them); an empty day itself. Only the pointer counts (the lifted card is far taller than the finger, and
-  // what it overlapped jumped to the next day); in a gap, or just after the place joins another day and the page
-  // shifts, the last target stays.
+  // What the pointer is over: within a day that has places, the place nearest it; an empty day itself. Only the
+  // pointer counts (the lifted card is far taller than the finger, and what it overlapped was the next day); in a gap
+  // between days the last target stays.
   const lastOver = useRef<string | null>(null)
-  const justMoved = useRef(false)
   const collision: CollisionDetection = args => {
-    if (justMoved.current) return lastOver.current ? [{ id: lastOver.current }] : []
     const over = getFirstCollision(pointerWithin(args), 'id')
     if (over === null) return lastOver.current ? [{ id: lastOver.current }] : []
     let id = String(over)
@@ -66,35 +65,38 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   function onDragStart({ active }: DragStartEvent) {
-    from.current = dayOf(days, String(active.id)); lastOver.current = String(active.id); justMoved.current = false; setDragging(String(active.id)); setLive(structuredClone(days)); setError('')
+    from.current = dayOf(days, String(active.id)); lastOver.current = String(active.id); setDragging(String(active.id)); setDrop(null); setError('')
   }
-  // Crossing into another day: the place joins it where the finger is.
+  // Over another day: a line shows where it will land; nothing moves until it's let go, so the page stays put under
+  // the finger (moving it at once shrank the day it left by a whole card, and it landed a day too far).
   function onDragOver({ active, over }: DragOverEvent) {
-    if (!over) return
-    const id = String(active.id), overId = String(over.id)
-    // Above or below the place it's over, by where the lifted card is.
+    const id = String(active.id), overId = over ? String(over.id) : null
+    const target = overId ? dayOf(days, overId) : null
+    if (!over || !overId || overId === id || target === null || target === from.current) { setDrop(null); return }
+    const into = days[target] ?? []
     const dragged = active.rect.current.translated
     const below = !!dragged && dragged.top > over.rect.top + over.rect.height / 2
-    const now = live ?? days, source = dayOf(now, id), target = dayOf(now, overId)
-    if (source === null || target === null || source === target) return
-    justMoved.current = true
-    requestAnimationFrame(() => requestAnimationFrame(() => { justMoved.current = false }))
-    setLive(current => {
-      const lists = current ?? days, from = dayOf(lists, id), to = dayOf(lists, overId)
-      if (from === null || to === null || from === to) return current
-      const into = lists[to] ?? []
-      const at = overId.startsWith('day:') ? into.length : Math.max(0, into.indexOf(overId)) + (below ? 1 : 0)
-      return { ...lists, [from]: lists[from].filter(other => other !== id), [to]: [...into.slice(0, at), id, ...into.slice(at)] }
-    })
+    const at = overId.startsWith('day:') || !into.includes(overId) ? into.length : into.indexOf(overId) + (below ? 1 : 0)
+    setDrop(current => current?.day === target && current.at === at ? current : { day: target, at })
   }
   function onDragEnd({ active, over }: DragEndEvent) {
     dragEnded.current = Date.now(); setDragging(null)
-    const id = String(active.id), now = live ?? days, day = dayOf(now, id), start = from.current
-    if (!over || day === null || start === null) { setLive(null); return }
-    let list = now[day]
-    if (!String(over.id).startsWith('day:') && over.id !== active.id && list.includes(String(over.id))) list = arrayMove(list, list.indexOf(id), list.indexOf(String(over.id)))
-    if (day === start && list.join() === days[day].join()) { setLive(null); return }
-    setLive({ ...now, [day]: list })
+    const id = String(active.id), start = from.current, landing = drop
+    setDrop(null)
+    if (!over || start === null) return
+    let day = start, list = days[start]
+    if (landing && landing.day !== start) {
+      day = landing.day
+      const into = (days[day] ?? []).filter(other => other !== id)
+      list = [...into.slice(0, landing.at), id, ...into.slice(landing.at)]
+      setLive({ ...days, [start]: days[start].filter(other => other !== id), [day]: list })
+    } else {
+      const overId = String(over.id)
+      if (overId.startsWith('day:') || overId === id || !list.includes(overId)) return
+      list = arrayMove(list, list.indexOf(id), list.indexOf(overId))
+      if (list.join() === days[start].join()) return
+      setLive({ ...days, [start]: list })
+    }
     startTransition(async () => {
       const result = day === start
         ? await setDayOrder(tripId, list).catch(() => ({ error: 'Could not reorder. Please try again.' }))
@@ -114,8 +116,8 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
       if ('error' in result && result.error) setError(result.error); else router.refresh()
     })
   }
-  return <AreaContext.Provider value={{ lists, dragging, dragEnded, card: overlay }}>
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setLive(null) }}>
+  return <AreaContext.Provider value={{ lists, dragging, drop, dragEnded, card: overlay }}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { dragEnded.current = Date.now(); setDragging(null); setDrop(null) }}>
       {children}
       <DragOverlay>{dragging ? <div className="scale-[1.02] rounded-2xl shadow-pop">{overlay(dragging)}</div> : null}</DragOverlay>
     </DndContext>
@@ -145,12 +147,14 @@ function Row({ id, name, children }: { id: string; name: string; children: React
 // One day's places, in a DayDragArea. empty: what an empty day shows (it still takes a place dropped on it).
 export default function SortableDay<T extends { id: string; name: string }>({ day, places, render, empty }: { day: number; places: T[]; render: (place: T) => ReactNode; empty: ReactNode }) {
   const area = useContext(AreaContext)!
-  const { setNodeRef, isOver } = useDroppable({ id: dayKey(day) })
+  const { setNodeRef } = useDroppable({ id: dayKey(day) })
   const byId = new Map(places.map(place => [place.id, place]))
   const ids = area.lists[day] ?? places.map(place => place.id)
+  const line = area.drop?.day === day ? area.drop.at : null
+  const marker = <div key="drop" aria-hidden="true" className="h-1 rounded-full bg-link" />
   return <SortableContext id={dayKey(day)} items={ids} strategy={verticalListSortingStrategy}>
-    <div ref={setNodeRef} className={`min-h-12 rounded-2xl ${isOver && area.dragging && !ids.length ? 'bg-mist' : ''}`}>
-      {ids.length ? <div className="mb-3 space-y-3">{ids.map(id => { const place = byId.get(id); return <Row key={id} id={id} name={place?.name ?? ''}>{place ? render(place) : area.card(id)}</Row> })}</div> : empty}
+    <div ref={setNodeRef} className={`min-h-12 rounded-2xl ${line !== null && !ids.length ? 'bg-mist p-2' : ''}`}>
+      {ids.length ? <div className="mb-3 space-y-3">{ids.flatMap((id, index) => { const place = byId.get(id); const row = <Row key={id} id={id} name={place?.name ?? ''}>{place ? render(place) : area.card(id)}</Row>; return line === index ? [marker, row] : [row] })}{line !== null && line >= ids.length && marker}</div> : <>{empty}{line !== null && marker}</>}
     </div>
   </SortableContext>
 }
