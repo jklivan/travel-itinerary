@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type KeyboardEventHandler, type MouseEventHandler, type ReactNode, type TouchEventHandler } from 'react'
 import { useRouter } from 'next/navigation'
-import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, getFirstCollision, pointerWithin, rectIntersection, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, getFirstCollision, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { movePlaceToDay, setDayOrder, undoPlaceMove, type PlaceDayBefore } from '@/actions/planning'
@@ -36,22 +36,29 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
   const dragEnded = useRef(0)
   const from = useRef<number | null>(null)
   const lists = live ?? days
-  // What the pointer is over: a day, and within a day that has places, the place nearest it (so the others make room
-  // and it drops between them); an empty day itself.
+  // What the pointer is over: within a day that has places, the place nearest it (so the others make room and it drops
+  // between them); an empty day itself. Only the pointer counts (the lifted card is far taller than the finger, and
+  // what it overlapped jumped to the next day); in a gap, or just after the place joins another day and the page
+  // shifts, the last target stays.
+  const lastOver = useRef<string | null>(null)
+  const justMoved = useRef(false)
   const collision: CollisionDetection = args => {
-    const hits = pointerWithin(args)
-    const over = getFirstCollision(hits.length ? hits : rectIntersection(args), 'id')
-    if (over === null) return []
-    const id = String(over)
-    if (!id.startsWith('day:')) return [{ id: over }]
-    const inDay = lists[Number(id.slice(4))] ?? []
-    if (!inDay.length) return [{ id: over }]
-    return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter(container => inDay.includes(String(container.id))) })
+    if (justMoved.current) return lastOver.current ? [{ id: lastOver.current }] : []
+    const over = getFirstCollision(pointerWithin(args), 'id')
+    if (over === null) return lastOver.current ? [{ id: lastOver.current }] : []
+    let id = String(over)
+    if (id.startsWith('day:')) {
+      const inDay = lists[Number(id.slice(4))] ?? []
+      if (inDay.length) id = String(getFirstCollision(closestCenter({ ...args, droppableContainers: args.droppableContainers.filter(container => inDay.includes(String(container.id))) }), 'id') ?? id)
+    }
+    lastOver.current = id
+    return [{ id }]
   }
   // The server's days changed (the save landed): show them.
   const serverKey = JSON.stringify(days)
   const [seen, setSeen] = useState(serverKey)
   if (seen !== serverKey) { setSeen(serverKey); if (!dragging) setLive(null) }
+  // The Undo note goes after a few seconds.
   useEffect(() => { if (!note) return; const timer = setTimeout(() => setNote(null), 8000); return () => clearTimeout(timer) }, [note])
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
@@ -59,18 +66,25 @@ export function DayDragArea({ tripId, days, name, label, overlay, children }: { 
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   function onDragStart({ active }: DragStartEvent) {
-    from.current = dayOf(days, String(active.id)); setDragging(String(active.id)); setLive(structuredClone(days)); setError('')
+    from.current = dayOf(days, String(active.id)); lastOver.current = String(active.id); justMoved.current = false; setDragging(String(active.id)); setLive(structuredClone(days)); setError('')
   }
   // Crossing into another day: the place joins it where the finger is.
   function onDragOver({ active, over }: DragOverEvent) {
     if (!over) return
+    const id = String(active.id), overId = String(over.id)
+    // Above or below the place it's over, by where the lifted card is.
+    const dragged = active.rect.current.translated
+    const below = !!dragged && dragged.top > over.rect.top + over.rect.height / 2
+    const now = live ?? days, source = dayOf(now, id), target = dayOf(now, overId)
+    if (source === null || target === null || source === target) return
+    justMoved.current = true
+    requestAnimationFrame(() => requestAnimationFrame(() => { justMoved.current = false }))
     setLive(current => {
-      const now = current ?? days
-      const id = String(active.id), source = dayOf(now, id), target = dayOf(now, String(over.id))
-      if (source === null || target === null || source === target) return current
-      const into = now[target] ?? []
-      const at = String(over.id).startsWith('day:') ? into.length : Math.max(0, into.indexOf(String(over.id)))
-      return { ...now, [source]: now[source].filter(other => other !== id), [target]: [...into.slice(0, at), id, ...into.slice(at)] }
+      const lists = current ?? days, from = dayOf(lists, id), to = dayOf(lists, overId)
+      if (from === null || to === null || from === to) return current
+      const into = lists[to] ?? []
+      const at = overId.startsWith('day:') ? into.length : Math.max(0, into.indexOf(overId)) + (below ? 1 : 0)
+      return { ...lists, [from]: lists[from].filter(other => other !== id), [to]: [...into.slice(0, at), id, ...into.slice(at)] }
     })
   }
   function onDragEnd({ active, over }: DragEndEvent) {
