@@ -98,7 +98,7 @@ export async function readFileForUpload(
 }
 
 // planning: importing ideas into a planned trip (keep every place, not just bookings); tripDestinations: where it's going.
-export async function fetchExtraction(payload: ({ text: string } | { base64: string; mediaType: string } | { blobUrl: string; mediaType: string; filename: string }) & { planning?: boolean; tripDestinations?: string[] }, label = 'your file', externalSignal?: AbortSignal): Promise<ExtractionData> {
+export async function fetchExtraction(payload: ({ text: string } | { base64: string; mediaType: string } | { blobUrl: string; mediaType: string; filename: string } | { images: ({ base64: string; mediaType: string } | { blobUrl: string; mediaType: string; filename: string })[] }) & { planning?: boolean; tripDestinations?: string[] }, label = 'your file', externalSignal?: AbortSignal): Promise<ExtractionData> {
     if ('text' in payload && !payload.text.trim()) throw new Error('No text to extract from.')
     let lastError: unknown
     // Retrying is safe: extraction only reads the document and does not write data.
@@ -195,3 +195,6 @@ function resumed(jobId: string, tracker: ReturnType<typeof trackHidden>, signal:
     if (tracker.wasHidden && document.visibilityState === 'visible') void poll()
   })
 }
+
+// Screenshots (images) in a batch are read together as one itinerary (see extractFromImages); everything else one by one.
+export const isImageFile = (file: File) => file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic)$/i.test(file.name)

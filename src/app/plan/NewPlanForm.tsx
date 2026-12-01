@@ -9,7 +9,7 @@ import PlacesAutocomplete from '@/components/PlacesAutocomplete'
 import { startPlan, copyPlaceToPlan } from '@/actions/planning'
 import { importIntoPlan } from '@/actions/planImport'
 import { datesCovering, isDate } from '@/lib/placeDates'
-import { readFileForUpload, fetchExtraction } from '@/lib/importFiles'
+import { readFileForUpload, fetchExtraction, isImageFile } from '@/lib/importFiles'
 import { importedPlaces } from '@/lib/planImport'
 import { markAiAgentTipSeen } from '@/components/AiAgentTip'
 import EmailItIn from '@/components/EmailItIn'
@@ -47,7 +47,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
   const searchParams = useSearchParams()
   const importOpen = searchParams.get('import') === '1' || (initialImport && !searchParams.has('import'))
   const [notes, setNotes] = useState('')
-  const [file, setFile] = useState<File | null>(null)
+  // Several files can come at once; several screenshots are read together as one itinerary (#229).
+  const [files, setFiles] = useState<File[]>([])
+  const file = files[0] ?? null
   const [stage, setStage] = useState('')
   const importId = useRef('')
   // The destination you typed, when the document's own stops were used instead (removed if nothing ends up in it).
@@ -67,11 +69,17 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         // Where you're going is optional: without it, places go under the town or city the document gives for each.
         const where = destination.trim()
         if (!file && !notes.trim()) { setError('Choose a file or paste some notes to import.'); return }
-        setStage(file ? 'Reading your file…' : 'Reading your notes…')
-        const payload = file ? await readFileForUpload(file) : { text: notes }
+        const shots = files.filter(isImageFile)
+        const together = shots.length > 1 ? shots.slice(0, 10) : []
+        const separately = files.filter(each => !together.includes(each))
+        setStage(together.length ? `Reading your ${together.length} screenshots…` : files.length > 1 ? `Reading your ${files.length} files…` : file ? 'Reading your file…' : 'Reading your notes…')
         // Everything goes under this destination; each place is still found on Google near its own town. A trip already
         // taken keeps only what was booked or done (not a document's suggestions); a plan keeps ideas too.
-        const found = importedPlaces(await fetchExtraction({ ...payload, planning: !past, tripDestinations: where ? [where] : [] }, file?.name ?? 'your notes'))
+        const read = (payload: Parameters<typeof fetchExtraction>[0], label: string) => fetchExtraction({ ...payload, planning: !past, tripDestinations: where ? [where] : [] }, label).then(importedPlaces)
+        const found = files.length ? [
+          ...(together.length ? await read({ images: (await Promise.all(together.map(shot => readFileForUpload(shot)))).filter((image): image is Exclude<typeof image, { text: string }> => !('text' in image)) }, 'your screenshots') : []),
+          ...(await Promise.all(separately.map(async each => read(await readFileForUpload(each), each.name)))).flat(),
+        ] : await read({ text: notes }, 'your notes')
         if (!found.length) { setError('No places found in your notes. Check the place names and try again.'); return }
         // The plan starts at your destination, or the first place's town when you didn't give one.
         const start = where || found[0].destination
@@ -114,11 +122,11 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         {/* Kept short so the import button shows without scrolling on a phone: a slim file row, then a small notes box. */}
         <label className={`panel-dashed flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-cream ${file ? 'border-link' : ''}`}>
           <Upload size={18} className="shrink-0 text-link" />
-          <span className="min-w-0"><span className="block break-words text-sm font-semibold text-link">{file ? file.name : 'Choose a file'}</span>
-          <span className="block text-xs text-muted">{file ? 'Tap to choose a different file' : 'PDF, Word, Excel, screenshot or email'}</span></span>
-          <input key={file?.name ?? 'empty'} type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.html,.htm,image/jpeg,image/png,image/gif,image/webp" onChange={event => setFile(event.target.files?.[0] ?? null)} className="sr-only" />
+          <span className="min-w-0"><span className="block break-words text-sm font-semibold text-link">{files.length > 1 ? `${files.length} files chosen` : file ? file.name : 'Choose files'}</span>
+          <span className="block text-xs text-muted">{file ? 'Tap to choose different files' : 'PDF, Word, Excel, screenshots or email'}</span></span>
+          <input key={files.map(each => each.name).join('|') || 'empty'} type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.html,.htm,image/jpeg,image/png,image/gif,image/webp" onChange={event => setFiles([...(event.target.files ?? [])].slice(0, 20))} className="sr-only" />
         </label>
-        <label className="block text-sm">Or paste notes<textarea value={notes} onChange={event => { setNotes(event.target.value); setFile(null) }} maxLength={200000} rows={2} placeholder="Hotels, restaurants, activities…" className="field mt-2" /></label>
+        <label className="block text-sm">Or paste notes<textarea value={notes} onChange={event => { setNotes(event.target.value); setFiles([]) }} maxLength={200000} rows={2} placeholder="Hotels, restaurants, activities…" className="field mt-2" /></label>
         <button type="submit" value="import" disabled={!file && !notes.trim()} className={`${buttonClass} w-full`}>{stage === 'Adding your places…' ? stage : stage ? 'Finding places…' : 'Import and start planning →'}</button>
         {/* While it reads: what it's on, with the shared "working on it" shimmer, so it's clear it hasn't stalled. */}
         {stage && <p role="status" className="-mt-1 text-sm"><span className="text-shimmer font-semibold">{stage}</span><span className="mt-0.5 block text-xs text-muted">Long documents can take a minute.</span></p>}

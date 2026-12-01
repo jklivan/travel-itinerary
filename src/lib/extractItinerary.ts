@@ -170,7 +170,8 @@ export async function extractFromPdfBuffer(buffer: Buffer, _filename: string, pr
 
 // A screenshot or photo. Claude takes JPEG, PNG, GIF and WebP up to 5 MB; a bigger one is made a smaller JPEG,
 // keeping its size where it can, so a tall screenshot's text stays readable.
-export async function extractFromImageBase64(base64: string, contentType: string, prompt: string): Promise<ExtractedItinerary> {
+// An image as the model takes it: JPEG/PNG/GIF/WebP under 5 MB (others, and bigger ones, are turned into a JPEG).
+async function imageBlock(base64: string, contentType: string): Promise<Anthropic.Beta.BetaContentBlockParam> {
   let data = base64
   let mediaType = contentType
   if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(contentType) || base64.length > 5 * 1024 * 1024) {
@@ -179,8 +180,16 @@ export async function extractFromImageBase64(base64: string, contentType: string
     if (smaller.length * 4 / 3 > 5 * 1024 * 1024) smaller = await image.clone().resize({ width: 3000, height: 3000, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
     data = smaller.toString('base64'); mediaType = 'image/jpeg'
   }
-  return extract([
-    { type: 'image', source: { type: 'base64', media_type: mediaType as 'image/jpeg', data } },
-    { type: 'text', text: prompt },
-  ])
+  return { type: 'image', source: { type: 'base64', media_type: mediaType as 'image/jpeg', data } }
+}
+
+export async function extractFromImageBase64(base64: string, contentType: string, prompt: string): Promise<ExtractedItinerary> {
+  return extract([await imageBlock(base64, contentType), { type: 'text', text: prompt }])
+}
+
+// Several screenshots of one itinerary (#229): read together, in order, as one document, so days and stops that run
+// across them stay together (one at a time lost that, and took minutes).
+export async function extractFromImages(images: { base64: string; mediaType: string }[], prompt: string): Promise<ExtractedItinerary> {
+  const blocks = await Promise.all(images.map(image => imageBlock(image.base64, image.mediaType)))
+  return extract([...blocks, { type: 'text', text: `These ${images.length} images are screenshots of one itinerary or set of notes, in order. Read them together as one document.\n\n${prompt}` }])
 }

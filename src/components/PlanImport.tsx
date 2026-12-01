@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { readFileForUpload, fetchExtraction } from '@/lib/importFiles'
+import { readFileForUpload, fetchExtraction, isImageFile } from '@/lib/importFiles'
 import { importedPlaces, type ImportedPlace } from '@/lib/planImport'
 import { importIntoPlan, importMatches } from '@/actions/planImport'
 import type { ImportMatch } from '@/lib/importMatch'
@@ -49,10 +49,22 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
       const result: ImportedPlace[] = []
       const failed: string[] = []
       if (files.length) {
-        // One document at a time; a document that can't be read doesn't stop the rest.
-        for (const [index, current] of files.entries()) {
+        // Several screenshots are read together as one itinerary (#229): days and stops running across them stay
+        // together, and it's one wait instead of one per screenshot.
+        const shots = files.filter(isImageFile)
+        const together = shots.length > 1 ? shots.slice(0, 10) : []
+        if (together.length) {
+          setStage(`Reading your ${together.length} screenshots…`)
+          try {
+            const images = (await Promise.all(together.map(shot => readFileForUpload(shot, abort.signal)))).filter((image): image is Exclude<typeof image, { text: string }> => !('text' in image))
+            result.push(...(await extract({ images }, 'your screenshots')).map(place => ({ ...place, file: together.length === files.length ? 'your screenshots' : `${together.length} screenshots` })))
+          } catch (err) { if (abort.signal.aborted) throw err; failed.push(`your ${together.length} screenshots`) }
+        }
+        const separately = files.filter(file => !together.includes(file))
+        // Other documents one at a time; one that can't be read doesn't stop the rest.
+        for (const [index, current] of separately.entries()) {
           if (abort.signal.aborted) throw Error('Import cancelled.')
-          setStage(files.length > 1 ? `Reading ${index + 1} of ${files.length}: ${current.name}…` : 'Reading your file…')
+          setStage(separately.length > 1 ? `Reading ${index + 1} of ${separately.length}: ${current.name}…` : 'Reading your file…')
           try {
             const payload = await readFileForUpload(current, abort.signal)
             result.push(...(await extract(payload, current.name)).map(place => ({ ...place, file: current.name })))

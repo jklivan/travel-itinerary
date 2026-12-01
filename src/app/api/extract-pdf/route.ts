@@ -4,7 +4,7 @@ import { isJobId, readExtractionJob, saveExtractionJob } from '@/lib/extractionJ
 import * as XLSX from 'xlsx'
 import mammoth from 'mammoth'
 import { get } from '@vercel/blob'
-import { extractPrompt, fetchBlob, extractFromText, extractFromPdfBuffer, extractFromImageBase64, type ExtractedItinerary } from '@/lib/extractItinerary'
+import { extractPrompt, fetchBlob, extractFromText, extractFromPdfBuffer, extractFromImageBase64, extractFromImages, type ExtractedItinerary } from '@/lib/extractItinerary'
 
 export const maxDuration = 300
 
@@ -25,7 +25,7 @@ async function extractFromImageUrl(url: string, contentType: string, prompt: str
   return extractFromImageBase64(Buffer.from(await res.arrayBuffer()).toString('base64'), contentType, prompt)
 }
 
-type Body = { text?: string; base64?: string; blobUrl?: string; mediaType?: string; filename?: string; planning?: unknown; tripDestinations?: unknown; jobId?: unknown }
+type Body = { text?: string; base64?: string; blobUrl?: string; mediaType?: string; filename?: string; planning?: unknown; tripDestinations?: unknown; jobId?: unknown; images?: unknown }
 class NoContent extends Error {}
 
 async function extract(body: Body): Promise<ExtractedItinerary> {
@@ -34,6 +34,16 @@ async function extract(body: Body): Promise<ExtractedItinerary> {
   const prompt = extractPrompt(body.planning === true, tripDestinations)
 
   let extracted: ExtractedItinerary
+
+  // Several screenshots read together (up to 10): each small one comes as base64, a big one as an uploaded Blob.
+  if (Array.isArray(body.images) && body.images.length) {
+    const images = body.images.slice(0, 10).filter((image): image is { base64?: string; blobUrl?: string; mediaType: string } =>
+      !!image && typeof image === 'object' && typeof image.mediaType === 'string' && image.mediaType.startsWith('image/') && (typeof image.base64 === 'string' || typeof image.blobUrl === 'string'))
+    if (!images.length) throw new NoContent('No images provided.')
+    const read = await Promise.all(images.map(async image => image.base64 ? { base64: image.base64, mediaType: image.mediaType }
+      : { base64: Buffer.from(await (await fetchBlob(image.blobUrl!)).arrayBuffer()).toString('base64'), mediaType: image.mediaType }))
+    return extractFromImages(read, prompt)
+  }
 
   if (body.base64 && body.mediaType?.includes('wordprocessingml')) {
     // .docx sent as base64 — no Blob round-trip needed
