@@ -5,7 +5,9 @@
 export type ImportedPlace = { name: string; destination: string; country: string; type: string; notes: string; day: number | null; rating: number | null; mealType: string; near?: { name: string; country: string }
   date: string | null; time: string | null; endDate: string | null; endTime: string | null; nights: number | null; file?: string
   // Private booking details from the document (confirmation numbers, seats): only the owner sees them.
-  booking?: string }
+  booking?: string
+  // Who guided a tour or activity (name and company), shown on the trip.
+  guide?: string }
 import { isDate, isTime, daysBetween } from './placeDates'
 
 export function importedPlaces(data: unknown): ImportedPlace[] {
@@ -14,7 +16,7 @@ export function importedPlaces(data: unknown): ImportedPlace[] {
     if (!destination || typeof destination.name !== 'string' || !Array.isArray(destination.items)) return []
     return destination.items.flatMap((item: Record<string, unknown>) => {
       if (!item || typeof item.name !== 'string' || !item.name.trim() || !['hotel', 'food_drink', 'activity', 'transport'].includes(String(item.type))) return []
-      return [{ name: item.name.trim(), destination: destination.name.trim(), country: typeof destination.country === 'string' ? destination.country : '', type: String(item.type), notes: typeof item.notes === 'string' ? item.notes : '', day: Number.isInteger(item.dayIndex) && Number(item.dayIndex) > 0 && Number(item.dayIndex) <= 365 ? Number(item.dayIndex) : null, rating: null, mealType: typeof item.mealType === 'string' ? item.mealType : '', ...when(item) , ...(typeof item.booking === 'string' && item.booking.trim() ? { booking: item.booking.trim().slice(0, 2000) } : {})}]
+      return [{ name: item.name.trim(), destination: destination.name.trim(), country: typeof destination.country === 'string' ? destination.country : '', type: String(item.type), notes: typeof item.notes === 'string' ? item.notes : '', day: Number.isInteger(item.dayIndex) && Number(item.dayIndex) > 0 && Number(item.dayIndex) <= 365 ? Number(item.dayIndex) : null, rating: null, mealType: typeof item.mealType === 'string' ? item.mealType : '', ...when(item) , ...(typeof item.booking === 'string' && item.booking.trim() ? { booking: item.booking.trim().slice(0, 2000) } : {}), ...(typeof item.guide === 'string' && item.guide.trim() ? { guide: item.guide.trim().slice(0, 200) } : {})}]
     })
   }))
 }

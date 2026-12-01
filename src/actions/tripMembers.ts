@@ -140,7 +140,7 @@ async function copyTrip(userId: string, id: string, where: Prisma.ItineraryWhere
           return {
             name: item.name, type: item.type, mealType: item.mealType, address: item.address, link: item.link, description: item.description, placeId: item.placeId,
             lat: item.lat, lng: item.lng, order: item.order, groupIndex: item.groupIndex, dayIndex: item.dayIndex, nights: item.nights,
-            date: item.date, time: item.time, endDate: item.endDate, endTime: item.endTime, notes: keepNotes ? item.notes : null, tags: item.tags, alternative: item.alternative,
+            date: item.date, time: item.time, endDate: item.endDate, endTime: item.endTime, notes: keepNotes ? item.notes : null, guide: item.guide, tags: item.tags, alternative: item.alternative,
             planningStatus: item.planningStatus, rating: mine?.rating ?? null, photoUrls: mine?.photoUrls ?? [], photoUrl: mine?.photoUrls[0] ?? null,
             sourceKind: item.sourceKind, sourceItineraryId: item.sourceItineraryId, sourceUserId: item.sourceUserId, addedById: item.addedById,
           }

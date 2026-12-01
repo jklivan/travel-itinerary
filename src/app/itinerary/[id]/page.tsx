@@ -15,7 +15,7 @@ import Link from 'next/link'
 import { withoutPrivateTransport } from '@/lib/privateTransport'
 import { notFound, redirect } from 'next/navigation'
 import FollowButton from '@/components/FollowButton'
-import { Plane, Hotel, Utensils, Camera, MapPin, Check, Ban, Pencil, Clock } from 'lucide-react'
+import { Plane, Hotel, Utensils, Camera, MapPin, Check, Ban, Pencil, Clock, UserRound } from 'lucide-react'
 import BucketButton from '@/components/BucketButton'
 import LikeButton from '@/components/LikeButton'
 import SendTripButton from '@/components/SendTripButton'
@@ -89,7 +89,7 @@ function RatingsDetails({ itemId, authorName, authorRating, friends, avg, total,
 }
 
 
-type DestItemRow = { id: string; type: string; mealType?: string | null; name: string; description?: string | null; notes?: string | null; address?: string | null; rating?: number | null; priceLevel?: number | null; familyFriendly?: boolean | null; link?: string | null; groupIndex?: number; dayIndex?: number | null; tags?: string[]; alternative?: string | null; photoUrl?: string | null; photoUrls?: string[]; lat?: number | null; lng?: number | null; placeId?: string | null }
+type DestItemRow = { id: string; type: string; mealType?: string | null; name: string; guide?: string | null; description?: string | null; notes?: string | null; address?: string | null; rating?: number | null; priceLevel?: number | null; familyFriendly?: boolean | null; link?: string | null; groupIndex?: number; dayIndex?: number | null; tags?: string[]; alternative?: string | null; photoUrl?: string | null; photoUrls?: string[]; lat?: number | null; lng?: number | null; placeId?: string | null }
 
 type DestinationGroup = {
   id: string
@@ -498,6 +498,8 @@ export default async function ItineraryPage({
             </div>
           )}
           {!compact && item.notes && <p className={styles.note}>{item.notes}</p>}
+          {/* Who guided it (name and company only; their contact stays private to the trip's owner). */}
+          {item.guide && <p className="mt-1 flex items-start gap-1 text-xs text-ink-soft [overflow-wrap:anywhere]"><UserRound size={12} className="mt-0.5 shrink-0" />Guide: {item.guide}</p>}
           {recommendation === 'option' && <p className={styles.recommendation}>Saved as an alternative</p>}
           {recommendation === 'must' && <p className={styles.recommendation}><Check size={12} /> {type === 'hotel' ? 'Must stay' : 'Trip highlight'}</p>}
           <FriendSummary friends={friends} placeName={item.name} verb={type === 'hotel' ? 'stayed here' : type === 'activity' ? 'also did this' : 'also went'} />

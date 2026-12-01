@@ -12,7 +12,7 @@ import styles from '../../itinerary/[id]/places.module.css'
 import planningStyles from './Planner.module.css'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, Check, Hotel, Utensils, Camera, Plane, Pencil, Sparkles, Users, EyeOff } from 'lucide-react'
+import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, UserRound, Check, Hotel, Utensils, Camera, Plane, Pencil, Sparkles, Users, EyeOff } from 'lucide-react'
 import { addDays, daysBetween, isDate, tripDay, whenLabel } from '@/lib/placeDates'
 import { addPlanPlace, removeTripPhoto, setPlanStartDate, editPlanPlace, savePlanDetails, removePlanPlace, savePublishDetails, sharePlan, removePlanDestination, renamePlanDestination, mergePlanDestination, setPlanDays, deletePlanDay, setPlaceDay, setPlaceTime, applyDayPlan, setTripCover, setPlacePrivate, setDayOrder } from '@/actions/planning'
 import PlanImport from '@/components/PlanImport'
@@ -58,7 +58,7 @@ import TripChat from '@/components/TripChat'
 import { askForNotifications } from '@/components/NativeNotifications'
 
 type PlaceSource = { kind: string; person: string | null; trip: { id: string; title: string } | null }
-type Place = { addedBy?: string | null; bookingDetails?: string | null; date?: string | null; time?: string | null; endDate?: string | null; endTime?: string | null; source?: PlaceSource | null; order: number; nights?: number | null; tags: string[]; lat: number | null; lng: number | null; placeId: string | null; id: string; name: string; type: string; notes: string | null; status: string; day: number | null; rating: number | null; photos: string[]; mealType: string | null; alternative: string | null; description: string | null; link: string | null; address: string | null }
+type Place = { addedBy?: string | null; bookingDetails?: string | null; guide?: string | null; date?: string | null; time?: string | null; endDate?: string | null; endTime?: string | null; source?: PlaceSource | null; order: number; nights?: number | null; tags: string[]; lat: number | null; lng: number | null; placeId: string | null; id: string; name: string; type: string; notes: string | null; status: string; day: number | null; rating: number | null; photos: string[]; mealType: string | null; alternative: string | null; description: string | null; link: string | null; address: string | null }
 // A group trip's people: the creator, then everyone invited or joined (#116).
 type TripPerson = { id: string; name: string; image: string | null; status: string }
 type Trip = { isOwner?: boolean; viewerId?: string; deletedCount?: number; people?: TripPerson[]; coverPhoto?: string | null; coverFocus?: string | null; tripPhotos?: string[]; notes?: string | null; bestMonths?: string[]; budget?: number | null; tripRating?: number | null; tags?: string[]; postType: string; durationDays?: number | null; id: string; title: string; audience: string; isPlan: boolean; visibility: string; start: string; end: string; destinations: { id: string; name: string; country: string | null; days?: number | null; items: Place[] }[] }
@@ -542,6 +542,8 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
   const [foundAddress, setFoundAddress] = useState<string | null>(null)
   // Private booking details (confirmation numbers, seats): only you see them; they're in your itinerary PDF.
   const [booking, setBooking] = useState(place.bookingDetails ?? '')
+  // Who guided it (tours and activities): shown on the posted trip; their contact goes in the booking details.
+  const [guide, setGuide] = useState(place.guide ?? '')
   const category = categories.find(category => category.value === place.type) ?? categories[2]
   function openEditor() { setWhen({ date: place.date ?? '', time: place.time ?? '', endDate: place.endDate ?? '', endTime: place.endTime ?? '' }); setType(place.type); setDestination(place.destinationName); setDestinationId(place.destinationId); setPlaceId(place.placeId ?? ''); setPhotos(place.photos); setDay(place.day === null ? '' : String(place.day)); setNights(place.nights ? String(place.nights) : ''); setEditing(true); setError(''); setSaved(false) }
   async function save(values: PlaceEditValues) {
@@ -549,7 +551,7 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
     saving.current = true; setBusy(true); setError('')
     const data = new FormData()
     for (const [key, value] of Object.entries({ name: values.name, category: type, destination, destinationId: destinationId ?? '', placeId, status: place.status, notes: values.notes, ...(type === 'transport' ? {} : { rating: String(values.rating) }), day, ...(type === 'hotel' ? { nights } : {}), mealType: values.mealType,
-      tags: JSON.stringify(values.tags), alternative: values.alternative, description: values.description, link: values.link, address: values.address, photos: JSON.stringify(photos), bookingDetails: booking, ...when })) data.set(key, value)
+      tags: JSON.stringify(values.tags), alternative: values.alternative, description: values.description, link: values.link, address: values.address, photos: JSON.stringify(photos), bookingDetails: booking, guide, ...when })) data.set(key, value)
     try { const result = await editPlanPlace(place.id, data); if (result.error) setError(result.error); else { setEditing(false); setSaved(true); router.refresh() } }
     catch { setError('Could not save. Your changes are still here; try again.') }
     finally { saving.current = false; setBusy(false) }
@@ -587,6 +589,7 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
           : <PlaceCardRating itemId={place.id} name={place.name} rating={place.rating} />}
         {/* Notes, typed right on the card (an empty box says Add details…); read-only while Edit details is open. */}
         {editing ? place.notes && <p className={styles.note}>{place.notes}</p> : <PlaceCardNotes itemId={place.id} name={place.name} notes={place.notes} />}
+        {place.guide && <p className="mt-1 flex items-start gap-1 text-xs text-ink-soft [overflow-wrap:anywhere]"><UserRound size={12} className="mt-0.5 shrink-0" />Guide: {place.guide}</p>}
         {/* Private booking details: only you see these (and they're in your itinerary PDF). */}
         {place.bookingDetails && <p className="mt-1 flex items-start gap-1 text-xs text-muted [overflow-wrap:anywhere]"><LockKeyhole size={12} className="mt-0.5 shrink-0" />{place.bookingDetails}</p>}
         {/* Group trips: who added it (when it wasn't you). */}
@@ -621,6 +624,7 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
               <label className="block text-xs text-muted">Time<input type="time" value={when.endTime} onChange={event => changeWhen({ endTime: event.target.value })} className={inputClass} /></label>
             </>}
           </div>
+          {type === 'activity' && <label className="block text-xs text-muted">Guide (optional)<input value={guide} onChange={event => setGuide(event.target.value)} maxLength={200} placeholder="Minh Tran, Hanoi Food Tours" className={inputClass} /><span className="mt-1 block">Shown on your posted trip, so friends can book them too. Put their phone or email in the booking details below.</span></label>}
           <label className="block text-xs text-muted">Booking details (private)<textarea value={booking} onChange={event => setBooking(event.target.value)} maxLength={2000} rows={2} placeholder="Confirmation number, seats, who booked it…" className={inputClass} /><span className="mt-1 block">Only you see these. They’re never shown on a posted trip, and they’re in your itinerary PDF.</span></label>
           {/* Hotels: how many nights, from the check-in day. The itinerary shows the stay on those days. */}
           {type === 'hotel' && <label className="block text-xs text-muted">Nights (optional)<select value={nights} onChange={event => setNights(event.target.value)} className={inputClass}><option value="">Not set</option>{Array.from({ length: 30 }, (_, index) => index + 1).map(value => <option key={value} value={value}>{value} {value === 1 ? 'night' : 'nights'}</option>)}</select></label>}

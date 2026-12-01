@@ -274,6 +274,9 @@ model DestItem {
   // booking references. Hidden from every query by default (lib/prisma); only the owner's planner, edit form and
   // itinerary PDF read it.
   bookingDetails       String?
+  // Who guided this tour or activity: a name and company, shown to everyone on a posted trip so friends can book
+  // them too. Their phone and email go in bookingDetails (private).
+  guide                String?
   order                Int         @default(0)
   tags                 String[]    @default([])
   alternative          String?
