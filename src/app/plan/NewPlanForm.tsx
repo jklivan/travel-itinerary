@@ -69,8 +69,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         if (!file && !notes.trim()) { setError('Choose a file or paste some notes to import.'); return }
         setStage('Reading your notes…')
         const payload = file ? await readFileForUpload(file) : { text: notes }
-        // Everything goes under this destination; each place is still found on Google near its own town.
-        const found = importedPlaces(await fetchExtraction({ ...payload, planning: true, tripDestinations: where ? [where] : [] }, file?.name ?? 'your notes'))
+        // Everything goes under this destination; each place is still found on Google near its own town. A trip already
+        // taken keeps only what was booked or done (not a document's suggestions); a plan keeps ideas too.
+        const found = importedPlaces(await fetchExtraction({ ...payload, planning: !past, tripDestinations: where ? [where] : [] }, file?.name ?? 'your notes'))
         if (!found.length) { setError('No places found in your notes. Check the place names and try again.'); return }
         // The plan starts at your destination, or the first place's town when you didn't give one.
         const start = where || found[0].destination

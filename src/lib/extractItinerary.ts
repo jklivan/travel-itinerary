@@ -75,9 +75,11 @@ const ITINERARY_SCHEMA = {
   additionalProperties: false,
 }
 
-// What to take from the document. A finished trip's import keeps only what really happened or is booked; planning
-// notes keep everything on the plan, booked or not (a group chat's "once the boat's confirmed, I'll book these" dinners
-// are the plan). These open the prompt rather than being added after it: a later "include ideas too" lost to the
+// What to take from the document. A finished trip's import (posting a trip already taken) keeps only what really
+// happened or is booked: agency itineraries' "optional" and "nearby" extras used to appear as places people went.
+// Planning notes keep everything the travellers put on the plan, booked or not (a group chat's "once the boat's
+// confirmed, I'll book these" dinners are the plan), and their own ideas, but still not a supplier's extras: emailed-in
+// imports are added without a review step. These open the prompt rather than being added after it: a later "include ideas too" lost to the
 // opening "only confirmed" and dropped every dinner not yet booked.
 const CONFIRMED_ONLY = `Extract only confirmed or scheduled items from this travel document. It may be a professionally compiled itinerary, booking confirmation, reservation email, hotel folio, or trip notes.
 
@@ -88,7 +90,9 @@ const PLANNING = `Extract every place from these trip planning notes. They may b
 
 - Include every place on the plan whether or not it is booked yet: confirmed bookings, places the travellers plan, hope or intend to book ("once the boat is confirmed I'll book these", "trying to get…", "~8:30"), and ideas, suggestions and recommendations they list. Booking status never decides whether a place is included.
 - A planned meal or activity on a day counts even with a generic name ("Private chef", "Hotel restaurant", "Boat day"): name it as the notes do. Give each its date and time when stated, approximate times ("~6:30 PM") as that time.
-- Leave out only places mentioned in passing that aren't part of the plan (for example "upstairs from Frascati, where we went last year": Frascati is not on this trip).`
+- Ideas count when the travellers chose to list them: their own wish list, a friend's recommendations they pasted, a guide's picks they copied. Include those.
+- Leave out the extras that come with a supplier's document rather than from the travellers: a travel agent's or hotel's "optional", "you might also enjoy", "nearby restaurants" or "consider" lists, and alternatives the document offers that weren't chosen. From an agency itinerary or a booking confirmation, keep what it books or schedules.
+- Leave out places mentioned in passing that aren't part of the plan (for example "upstairs from Frascati, where we went last year": Frascati is not on this trip).`
 
 const EXTRACT_RULES = `- Before extracting individual reservations, inspect the whole document for the property that issued it. Include accommodation when the overall context makes it clear with high confidence that this is where the traveller is staying, even if the booking details are absent. A prominent hotel or resort name/logo in the header, cover, letterhead, or recurring page header is strong evidence — especially when the document contains the traveller's confirmed on-property dining, spa, or other services. In that case, you MUST add that named property once as a "hotel" item, even if there is no separate room confirmation. A named property paired with the itinerary or repeated references establishing it as the trip base are also strong evidence. Do not treat a generic supplier logo, a meeting point, or a passing hotel mention as accommodation, and never invent a hotel from the destination alone.
 - Classify each remaining item as "food_drink" (a confirmed restaurant, bar, cafe, or dining reservation) or "activity" (a confirmed tour, sight, spa, or experience).
