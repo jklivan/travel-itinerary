@@ -13,7 +13,7 @@ import planningStyles from './Planner.module.css'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, Check, Hotel, Utensils, Camera, Plane, Pencil, Sparkles, Users, EyeOff } from 'lucide-react'
-import { daysBetween, isDate, tripDay, whenLabel } from '@/lib/placeDates'
+import { addDays, daysBetween, isDate, tripDay, whenLabel } from '@/lib/placeDates'
 import { addPlanPlace, removeTripPhoto, setPlanStartDate, editPlanPlace, savePlanDetails, removePlanPlace, savePublishDetails, sharePlan, removePlanDestination, renamePlanDestination, mergePlanDestination, setPlanDays, deletePlanDay, setPlaceDay, setPlaceTime, applyDayPlan, setTripCover, setPlacePrivate, setDayOrder } from '@/actions/planning'
 import PlanImport from '@/components/PlanImport'
 import TripTags from '@/components/TripTags'
@@ -523,6 +523,18 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
     // A hotel's nights follow its check-in and check-out dates.
     if (type === 'hotel' && isDate(merged.date) && isDate(merged.endDate)) { const count = daysBetween(merged.date, merged.endDate); if (count >= 1 && count <= 30) setNights(String(count)) }
   }
+  // And the other way (#226): picking a day on a dated trip fills in its date (a hotel's check-out moves with it), so
+  // the two never disagree. Unscheduled clears the date.
+  function changeDay(next: string) {
+    setDay(next)
+    if (!tripStart) return
+    if (!next) { setWhen(current => ({ ...current, date: '', endDate: type === 'hotel' ? '' : current.endDate })); return }
+    const date = addDays(tripStart, Number(next) - 1)
+    setWhen(current => {
+      const stay = type === 'hotel' && isDate(current.date) && isDate(current.endDate) ? daysBetween(current.date, current.endDate) : 0
+      return { ...current, date, ...(stay > 0 ? { endDate: addDays(date, stay) } : {}) }
+    })
+  }
   const [type, setType] = useState(place.type)
   const [destination, setDestination] = useState(place.destinationName)
   const [destinationId, setDestinationId] = useState<string | null>(place.destinationId)
@@ -583,7 +595,8 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
       </div>
     </div>
     {!!dayChips && <DayChips itemId={place.id} days={dayChips} range={dayRange} destination={place.destinationName} />}
-    {dayTime && !editing && <DayTime itemId={place.id} name={place.name} time={place.time ?? ''} />}
+    {/* Keyed by the time, so a time set in Edit details shows here once saved (it kept the old, empty one, #226). */}
+    {dayTime && !editing && <DayTime key={place.time ?? ''} itemId={place.id} name={place.name} time={place.time ?? ''} />}
     {place.type !== 'transport' && <PlacePeople key={`${place.placeId}:${place.name}:${place.destination}`} compact placeId={place.placeId ?? ''} name={place.name} location={place.destination} itemId={place.id} />}
     <div className={planningStyles.controls}>
     {!editing ? <PlaceQuickEdit compact row itemId={place.id} name={place.name} photos={place.photos}
@@ -598,7 +611,7 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
           <div className="space-y-1"><p className="text-xs text-muted">Photos</p><EventPhotoInput photos={photos} name={place.name} onChange={setPhotos} onBusyChange={setUploading} /></div>
           {/* Moving a place to another destination puts it under that destination's heading. */}
           <DestinationPicker destinations={destinationChoices} value={destination} selectedId={destinationId} onChange={(name, id) => { setDestination(name); setDestinationId(id) }} labelClass="mb-1 text-xs text-muted" />
-          <label className="block text-xs text-muted">{type === 'hotel' ? 'Check-in day (optional)' : 'Day (optional)'}<select value={day} onChange={event => setDay(event.target.value)} className={inputClass}><option value="">Unscheduled</option>{Array.from({ length: maxDay }, (_, index) => index + 1).map(value => <option key={value} value={value}>{dayName(value)}</option>)}</select></label>
+          <label className="block text-xs text-muted">{type === 'hotel' ? 'Check-in day (optional)' : 'Day (optional)'}<select value={day} onChange={event => changeDay(event.target.value)} className={inputClass}><option value="">Unscheduled</option>{Array.from({ length: maxDay }, (_, index) => index + 1).map(value => <option key={value} value={value}>{dayName(value)}</option>)}</select></label>
           {/* The booking's date and time (from a confirmation, say). Hotels: check-in and check-out; transport: departure and arrival. */}
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-xs text-muted">{type === 'hotel' ? 'Check-in date' : type === 'transport' ? 'Departs' : 'Date'}<input type="date" value={when.date} onChange={event => changeWhen({ date: event.target.value })} className={inputClass} /></label>
