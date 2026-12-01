@@ -23,7 +23,19 @@ export default function DeleteAccountPage() {
     </section>
 
     <section className="mt-7 text-base leading-relaxed">
-      <h2 className="type-title mb-2">What’s deleted</h2>
+      <h2 className="type-title mb-2">Delete just some of your data</h2>
+      <p>You don’t have to delete your account to remove things. Signed in, you can:</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        <li>Delete a trip (posted or private) with <strong>Delete trip</strong> at the end of it, or a single place with <strong>Delete</strong> under it.</li>
+        <li>Remove a photo from a place or trip.</li>
+        <li>Delete your comments and stories.</li>
+        <li>Remove anything the AI planner remembers about how you travel, in <strong>Settings</strong>.</li>
+      </ul>
+      <p className="mt-3">These are deleted right away. For anything else, email <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">{SUPPORT_EMAIL}</a> and we’ll delete it within 7 days.</p>
+    </section>
+
+    <section className="mt-7 text-base leading-relaxed">
+      <h2 className="type-title mb-2">What’s deleted with your account</h2>
       <p>Everything in your account, right away: your profile, trips and plans (posted and private), places, ratings, notes and photos, comments, messages, stories, saved trips and folders, who you follow, and your AI planning chats and what the planner remembered about how you travel.</p>
     </section>
 
