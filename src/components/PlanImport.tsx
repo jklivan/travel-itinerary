@@ -115,8 +115,12 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
           <input key={files.map(f => f.name).join('|') || 'empty'} type="file" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.html,.htm,image/jpeg,image/png,image/gif,image/webp" onChange={event => setFiles(Array.from(event.target.files ?? []).slice(0, 20))} className="sr-only" />
         </label>
         <label className="block text-sm">Or paste notes<textarea value={text} onChange={event => { setText(event.target.value); setFiles([]) }} maxLength={200000} rows={2} placeholder="Hotels, restaurants, activities…" className="field mt-2" /></label>
-        <button type="button" disabled={!file && !text.trim()} onClick={() => void read()} className="btn btn-primary w-full">Find places</button>
+        <button type="button" disabled={!file && !text.trim()} onClick={() => void read()} className="btn btn-primary w-full">{stage ? 'Finding places…' : 'Find places'}</button>
       </fieldset>
+      {/* While it reads (often half a minute or more for a PDF): what it's on, right under the button, with the shared
+          "working on it" shimmer, so it's clear it hasn't stalled. */}
+      {stage && <div role="status" className="-mt-1 text-sm"><span className="text-shimmer font-semibold">{stage}</span>
+        <span className="mt-0.5 block text-xs text-muted">Long documents can take a minute.<button type="button" onClick={() => controller.current?.abort()} className="ml-3 min-h-9 text-link underline">Cancel</button></span></div>}
       <EmailItIn address={inboxAddress} back={`/plan/${tripId}?import=1`} />
     </> : <>
       {suggested && <label className="panel-hint flex items-start gap-3 p-3 text-sm"><input type="checkbox" checked={useDates} onChange={event => setUseDates(event.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
@@ -139,7 +143,7 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
       <button type="button" disabled={!!stage || !selected.size || unanswered.length > 0} onClick={() => void save()} className="btn btn-primary w-full">{stage === 'Adding places…' ? stage : unanswered.length ? `Answer ${unanswered.length} ${unanswered.length === 1 ? 'question' : 'questions'} above` : `Add ${selected.size} places to this trip`}</button>
       {!attemptedSave && <button type="button" disabled={!!stage} onClick={() => { setPlaces([]); setError('') }} className="min-h-11 text-sm text-link">Back to import</button>}
     </>}
-    {stage && <div role="status" className="text-sm text-link">{stage}{stage !== 'Adding places…' && <button type="button" onClick={() => controller.current?.abort()} className="ml-3 min-h-11 underline">Cancel</button>}</div>}
+    {stage === 'Adding places…' && <div role="status" className="text-shimmer text-sm">{stage}</div>}
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
   </section>
 }

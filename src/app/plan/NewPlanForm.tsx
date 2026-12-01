@@ -67,7 +67,7 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         // Where you're going is optional: without it, places go under the town or city the document gives for each.
         const where = destination.trim()
         if (!file && !notes.trim()) { setError('Choose a file or paste some notes to import.'); return }
-        setStage('Reading your notes…')
+        setStage(file ? 'Reading your file…' : 'Reading your notes…')
         const payload = file ? await readFileForUpload(file) : { text: notes }
         // Everything goes under this destination; each place is still found on Google near its own town. A trip already
         // taken keeps only what was booked or done (not a document's suggestions); a plan keeps ideas too.
@@ -119,7 +119,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
           <input key={file?.name ?? 'empty'} type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.html,.htm,image/jpeg,image/png,image/gif,image/webp" onChange={event => setFile(event.target.files?.[0] ?? null)} className="sr-only" />
         </label>
         <label className="block text-sm">Or paste notes<textarea value={notes} onChange={event => { setNotes(event.target.value); setFile(null) }} maxLength={200000} rows={2} placeholder="Hotels, restaurants, activities…" className="field mt-2" /></label>
-        <button type="submit" value="import" disabled={!file && !notes.trim()} className={`${buttonClass} w-full`}>{stage || 'Import and start planning →'}</button>
+        <button type="submit" value="import" disabled={!file && !notes.trim()} className={`${buttonClass} w-full`}>{stage === 'Adding your places…' ? stage : stage ? 'Finding places…' : 'Import and start planning →'}</button>
+        {/* While it reads: what it's on, with the shared "working on it" shimmer, so it's clear it hasn't stalled. */}
+        {stage && <p role="status" className="-mt-1 text-sm"><span className="text-shimmer font-semibold">{stage}</span><span className="mt-0.5 block text-xs text-muted">Long documents can take a minute.</span></p>}
         <EmailItIn address={inboxAddress} back={past ? '/plan?from=post&import=1' : '/plan?import=1'} />
         </div>
       </fieldset>}
