@@ -4,7 +4,7 @@ import { isJobId, readExtractionJob, saveExtractionJob } from '@/lib/extractionJ
 import * as XLSX from 'xlsx'
 import mammoth from 'mammoth'
 import { get } from '@vercel/blob'
-import { client, EXTRACT_FUNCTION, extractPrompt, parseResult, fetchBlob, extractFromText, extractFromPdfBuffer, extractFromImageBase64, type ExtractedItinerary } from '@/lib/extractItinerary'
+import { extractPrompt, fetchBlob, extractFromText, extractFromPdfBuffer, extractFromImageBase64, type ExtractedItinerary } from '@/lib/extractItinerary'
 
 export const maxDuration = 300
 
@@ -20,24 +20,9 @@ async function extractFromPrivatePdf(url: string, filename: string, prompt: stri
 }
 
 async function extractFromImageUrl(url: string, contentType: string, prompt: string): Promise<ExtractedItinerary> {
-  // Fetch Blob ourselves, then send the image bytes to vision. This avoids both
-  // OpenAI's remote-URL fetch and its PDF-only file-input restriction.
+  // Big images come through Blob: fetched here and sent on as bytes.
   const res = await fetchBlob(url)
-  const base64 = Buffer.from(await res.arrayBuffer()).toString('base64')
-  const completion = await client.chat.completions.create({
-    model: 'gpt-5.6-terra',
-    reasoning_effort: 'none',
-    tools: [EXTRACT_FUNCTION],
-    tool_choice: { type: 'function', function: { name: 'extract_itinerary' } },
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'image_url', image_url: { url: `data:${contentType};base64,${base64}` } },
-        { type: 'text', text: prompt },
-      ],
-    }],
-  })
-  return parseResult(completion)
+  return extractFromImageBase64(Buffer.from(await res.arrayBuffer()).toString('base64'), contentType, prompt)
 }
 
 type Body = { text?: string; base64?: string; blobUrl?: string; mediaType?: string; filename?: string; planning?: unknown; tripDestinations?: unknown; jobId?: unknown }

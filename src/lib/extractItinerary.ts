@@ -1,9 +1,13 @@
-import OpenAI, { toFile } from 'openai'
+import Anthropic from '@anthropic-ai/sdk'
+import sharp from 'sharp'
 import { pdfText } from '@/lib/pdfText'
 
-// Turning travel notes and documents into an itinerary (places, days, dates). Used by the import (api/extract-pdf)
-// and by the assistant connector's "import a trip" (api/mcp).
-export const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
+// Turning travel notes and documents into an itinerary (places, days, dates). Used by the import (api/extract-pdf),
+// emailed-in imports (lib/inboxImport) and the assistant connector's "import a trip" (api/mcp).
+// Claude Opus 5.5, thinking a little before it answers: the earlier model couldn't think while giving structured
+// output, and dropped or misread places in messier notes.
+const client = new Anthropic()
+const MODEL = 'claude-opus-5-5'
 
 export type ExtractedItem = { type: string; name: string; notes: string; mealType?: string; rating?: number; link?: string; dayIndex?: number; date?: string; time?: string; endDate?: string; endTime?: string }
 export type ExtractedDest = { name: string; country: string; items: ExtractedItem[] }
@@ -19,58 +23,56 @@ export type ExtractedItinerary = {
   destinations: ExtractedDest[]
 }
 
-export const EXTRACT_FUNCTION: OpenAI.Chat.ChatCompletionTool = {
-  type: 'function',
-  function: {
-    name: 'extract_itinerary',
-    description: 'Extract travel data into structured itinerary format.',
-    parameters: {
-      type: 'object',
-      properties: {
-        title: { type: 'string' },
-        description: { type: 'string' },
-        durationDays: { type: 'integer', minimum: 1, description: 'Explicit trip duration or last trip-wide scheduled day. Omit if neither is stated; never default to one.' },
-        startDate: { type: 'string', description: 'YYYY-MM-DD' },
-        endDate: { type: 'string', description: 'YYYY-MM-DD' },
-        budget: { type: 'number' },
-        currency: { type: 'string' },
-        notes: { type: 'string' },
-        destinations: {
-          type: 'array',
+// The itinerary's shape. Structured output keeps the answer to it; numbers' ranges (days, nights) are checked in
+// lib/planImport, as structured output doesn't take limits.
+const ITINERARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    description: { type: 'string' },
+    durationDays: { type: 'integer', description: 'Explicit trip duration or last trip-wide scheduled day. Omit if neither is stated; never default to one.' },
+    startDate: { type: 'string', description: 'YYYY-MM-DD' },
+    endDate: { type: 'string', description: 'YYYY-MM-DD' },
+    budget: { type: 'number' },
+    currency: { type: 'string' },
+    notes: { type: 'string' },
+    destinations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          country: { type: 'string' },
           items: {
-            type: 'object',
-            properties: {
-              name: { type: 'string' },
-              country: { type: 'string' },
-              items: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    type: { type: 'string', enum: ['hotel', 'activity', 'food_drink', 'transport'] },
-                    name: { type: 'string' },
-                    notes: { type: 'string' },
-                    booking: { type: 'string', description: 'Private booking details for the traveller only: confirmation or record numbers, booking references, seat and cabin, room type, who booked it, and for a tour or activity its guide or driver (name, phone, email, where to meet). Never card or payment details. Omit if none.' },
-                    mealType: { type: 'string', enum: ['breakfast', 'lunch', 'dinner', 'drinks', 'coffee', 'dessert', 'bakery'] },
-                    dayIndex: { type: 'integer', minimum: 1, description: 'Trip day number for dated restaurants or activities. Omit when no day is clear.' },
-                    date: { type: 'string', description: 'Calendar date of the booking or visit, YYYY-MM-DD, exactly as the document gives it (a hotel: check-in date; a flight: departure date). Omit if the document gives no calendar date.' },
-                    time: { type: 'string', description: 'Local start time, 24-hour HH:MM (a reservation time, tour start, hotel check-in time, flight departure). Omit if none is given.' },
-                    endDate: { type: 'string', description: 'YYYY-MM-DD: a hotel\'s check-out date, a flight\'s arrival date, or the last day of a multi-day activity. Omit if none.' },
-                    nights: { type: 'integer', minimum: 1, maximum: 60, description: 'Hotels only: nights stayed, from the document or from the days the itinerary spends there. Omit if unclear.' },
-                    endTime: { type: 'string', description: 'Local end time, 24-hour HH:MM (check-out time, flight arrival, activity end). Omit if none.' },
-                    rating: { type: 'integer', minimum: 1, maximum: 5, description: 'Always omit: only the traveller rates places.' },
-                  },
-                  required: ['type', 'name', 'notes'],
-                },
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string', enum: ['hotel', 'activity', 'food_drink', 'transport'] },
+                name: { type: 'string' },
+                notes: { type: 'string' },
+                booking: { type: 'string', description: 'Private booking details for the traveller only: confirmation or record numbers, booking references, seat and cabin, room type, who booked it, and for a tour or activity its guide or driver (name, phone, email, where to meet). Never card or payment details. Omit if none.' },
+                mealType: { type: 'string', enum: ['breakfast', 'lunch', 'dinner', 'drinks', 'coffee', 'dessert', 'bakery'] },
+                dayIndex: { type: 'integer', description: 'Trip day number for dated restaurants or activities. Omit when no day is clear.' },
+                date: { type: 'string', description: 'Calendar date of the booking or visit, YYYY-MM-DD, exactly as the document gives it (a hotel: check-in date; a flight: departure date). Omit if the document gives no calendar date.' },
+                time: { type: 'string', description: 'Local start time, 24-hour HH:MM (a reservation time, tour start, hotel check-in time, flight departure). Omit if none is given.' },
+                endDate: { type: 'string', description: 'YYYY-MM-DD: a hotel\'s check-out date, a flight\'s arrival date, or the last day of a multi-day activity. Omit if none.' },
+                nights: { type: 'integer', description: 'Hotels only: nights stayed, from the document or from the days the itinerary spends there. Omit if unclear.' },
+                endTime: { type: 'string', description: 'Local end time, 24-hour HH:MM (check-out time, flight arrival, activity end). Omit if none.' },
+                rating: { type: 'integer', description: 'Always omit: only the traveller rates places.' },
               },
+              required: ['type', 'name', 'notes'],
+              additionalProperties: false,
             },
-            required: ['name', 'country', 'items'],
           },
         },
+        required: ['name', 'country', 'items'],
+        additionalProperties: false,
       },
-      required: ['title', 'destinations'],
     },
   },
+  required: ['title', 'destinations'],
+  additionalProperties: false,
 }
 
 // What to take from the document. A finished trip's import keeps only what really happened or is booked; planning
@@ -101,10 +103,6 @@ const EXTRACT_RULES = `- Before extracting individual reservations, inspect the 
 - Populate startDate/endDate only from actual trip dates in the document (YYYY-MM-DD). Do not use document creation dates or invent dates. Set durationDays from an explicit duration or the final day of a day-by-day itinerary even when calendar dates are absent. If neither is provided, omit durationDays and dates; this is an undated guide, not a one-day trip.
 - Include transportation as "transport": flights, ferries, trains, buses, transfers, car rentals, taxis and rideshare. Never skip a flight: the outbound flight counts even when it departs the evening before the dates in the document's title (an overnight flight leaving Aug 12 for a trip "August 13 to 21" is still an item, dated Aug 12), and so does the flight home. Also preserve explicitly supplied advice about getting around, such as Uber availability, as transport entries. Put each transport item under the destination it serves, never a destination of its own for the city it leaves from: the flight out goes under the first stop of the trip (flying JFK to Lisbon is a Lisbon item, not a New York destination), the flight home under the last stop, and a transfer between stops under the stop it arrives at. For transport, retain useful routes, departure times, flight numbers, and booking advice in notes; put confirmation numbers, booking references, seats and room types in "booking" (kept private to the traveller), never in notes, and never include card or payment details anywhere.`
 
-export const PDF_JSON_INSTRUCTION = `Return only valid JSON in exactly this shape:
-{"title":"","description":"","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","notes":"","destinations":[{"name":"","country":"","items":[{"type":"hotel|activity|food_drink|transport","name":"","notes":"","booking":"","dayIndex":1,"date":"YYYY-MM-DD","time":"HH:MM","endDate":"YYYY-MM-DD","endTime":"HH:MM","mealType":"breakfast|lunch|dinner|drinks|coffee|dessert|bakery","nights":2}]}]}.
-Use an empty array for destinations only when the document contains no travel places.`
-
 // Every place needs a location. Imports into a planned trip also say where the trip is going, so places listed
 // without a city land under the right destination, and planning notes keep ideas, not just bookings.
 export function extractPrompt(planning: boolean, tripDestinations: string[]) {
@@ -123,12 +121,6 @@ ${EXTRACT_RULES}
 LOCATIONS: Every destination needs a name and country; never leave them empty. If the document is organised into named stops or regions, those are the destinations (not the country or the trip's overall title). When the document doesn't say where a place is, use what you know about the place (or the rest of the document) to give its real city or area and country.${year}${trip}`
 }
 
-export function parseResult(completion: OpenAI.Chat.ChatCompletion): ExtractedItinerary {
-  const toolCall = completion.choices[0]?.message?.tool_calls?.[0]
-  if (!toolCall || toolCall.type !== 'function') throw new Error('Could not extract itinerary.')
-  return JSON.parse(toolCall.function.arguments) as ExtractedItinerary
-}
-
 export async function fetchBlob(url: string): Promise<Response> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 2 * 60 * 1000)
@@ -144,62 +136,56 @@ export async function fetchBlob(url: string): Promise<Response> {
   }
 }
 
-export async function extractFromText(text: string, prompt: string): Promise<ExtractedItinerary> {
-  const completion = await client.chat.completions.create({
-    model: 'gpt-5.6-terra',
-    reasoning_effort: 'none',
-    tools: [EXTRACT_FUNCTION],
-    tool_choice: { type: 'function', function: { name: 'extract_itinerary' } },
-    messages: [{ role: 'user', content: `${prompt}\n\nDOCUMENT:\n${text}` }],
-  })
-  return parseResult(completion)
+// One reading: the document (text, a PDF or an image) and the instructions, answered as an itinerary.
+async function extract(content: Anthropic.Beta.BetaContentBlockParam[]): Promise<ExtractedItinerary> {
+  // Streamed, as a long PDF's itinerary can be a long answer. If Opus declines (its safety checks can misfire on an
+  // ordinary document), Opus 4.8 reads it instead.
+  const response = await client.beta.messages.stream({
+    model: MODEL,
+    max_tokens: 64000,
+    betas: ['server-side-fallback-2026-06-01'],
+    fallbacks: [{ model: 'claude-opus-4-8' }],
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: ITINERARY_SCHEMA } },
+    messages: [{ role: 'user', content }],
+  }).finalMessage()
+  if (response.stop_reason === 'refusal') throw new Error('Couldn’t read this document. Please try again, or paste the itinerary as notes.')
+  if (response.stop_reason === 'max_tokens') throw new Error('This document is too long to read in one go. Please split it into smaller imports.')
+  const text = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+  try { return JSON.parse(text) as ExtractedItinerary }
+  catch { throw new Error('Could not extract itinerary.') }
 }
 
-// A PDF's itinerary: the file itself goes to the AI (up to 50 MB); bigger ones (usually full of photos) send their text.
-export async function extractFromPdfBuffer(buffer: Buffer, filename: string, prompt: string): Promise<ExtractedItinerary> {
-  // The AI takes PDFs up to 50 MB. Bigger ones (usually full of photos) send just their text.
-  if (buffer.length > 45 * 1024 * 1024) {
+export async function extractFromText(text: string, prompt: string): Promise<ExtractedItinerary> {
+  return extract([{ type: 'text', text: `${prompt}\n\n<document>\n${text}\n</document>` }])
+}
+
+// A PDF's itinerary: the file itself goes to Claude (pages as text and images, up to 32 MB a request, which base64
+// makes about 24 MB of PDF); bigger ones (usually full of photos) send their text.
+export async function extractFromPdfBuffer(buffer: Buffer, _filename: string, prompt: string): Promise<ExtractedItinerary> {
+  if (buffer.length > 22 * 1024 * 1024) {
     const text = await pdfText(new Uint8Array(buffer))
     if (text.replace(/Page \d+:|\s/g, '').length < 200) throw new Error('This PDF is too big to read and has no text in it (it may be scanned pages). Try a smaller copy, or paste the itinerary as notes.')
     return extractFromText(text, prompt)
   }
-  const file = await client.files.create({
-    file: await toFile(buffer, filename, { type: 'application/pdf' }),
-    purpose: 'user_data',
-  })
-  try {
-    const response = await client.responses.create({
-      model: 'gpt-5.6-terra',
-      input: [{
-        role: 'user',
-        content: [
-          { type: 'input_file', file_id: file.id },
-          { type: 'input_text', text: `${prompt}\n\n${PDF_JSON_INSTRUCTION}` },
-        ],
-      }],
-      text: {
-        format: { type: 'json_object' },
-      },
-    })
-    return JSON.parse(response.output_text) as ExtractedItinerary
-  } finally {
-    await client.files.delete(file.id).catch(() => undefined)
-  }
+  return extract([
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buffer.toString('base64') } },
+    { type: 'text', text: prompt },
+  ])
 }
 
+// A screenshot or photo. Claude takes JPEG, PNG, GIF and WebP up to 5 MB; a bigger one is made a smaller JPEG,
+// keeping its size where it can, so a tall screenshot's text stays readable.
 export async function extractFromImageBase64(base64: string, contentType: string, prompt: string): Promise<ExtractedItinerary> {
-  const completion = await client.chat.completions.create({
-    model: 'gpt-5.6-terra',
-    reasoning_effort: 'none',
-    tools: [EXTRACT_FUNCTION],
-    tool_choice: { type: 'function', function: { name: 'extract_itinerary' } },
-    messages: [{
-      role: 'user',
-      content: [
-        { type: 'image_url', image_url: { url: `data:${contentType};base64,${base64}` } },
-        { type: 'text', text: prompt },
-      ],
-    }],
-  })
-  return parseResult(completion)
+  let data = base64
+  let mediaType = contentType
+  if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(contentType) || base64.length > 5 * 1024 * 1024) {
+    const image = sharp(Buffer.from(base64, 'base64')).rotate()
+    let smaller = await image.clone().jpeg({ quality: 85 }).toBuffer()
+    if (smaller.length * 4 / 3 > 5 * 1024 * 1024) smaller = await image.clone().resize({ width: 3000, height: 3000, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer()
+    data = smaller.toString('base64'); mediaType = 'image/jpeg'
+  }
+  return extract([
+    { type: 'image', source: { type: 'base64', media_type: mediaType as 'image/jpeg', data } },
+    { type: 'text', text: prompt },
+  ])
 }
