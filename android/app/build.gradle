@@ -16,8 +16,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release builds are signed with Postcard's Google Play upload key, kept outside the repo
+    // (~/.postcard-android/postcard-upload.jks; its password comes from the environment, POSTCARD_UPLOAD_PASSWORD).
+    signingConfigs {
+        upload {
+            storeFile file(System.getProperty('user.home') + '/.postcard-android/postcard-upload.jks')
+            storePassword System.getenv('POSTCARD_UPLOAD_PASSWORD')
+            keyAlias 'upload'
+            keyPassword System.getenv('POSTCARD_UPLOAD_PASSWORD')
+        }
+    }
     buildTypes {
         release {
+            signingConfig System.getenv('POSTCARD_UPLOAD_PASSWORD') ? signingConfigs.upload : null
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
