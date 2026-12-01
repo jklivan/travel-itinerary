@@ -9,33 +9,24 @@ import { pdfText } from '@/lib/pdfText'
 const client = new Anthropic()
 const MODEL = 'claude-opus-5-5'
 
-export type ExtractedItem = { type: string; name: string; notes: string; mealType?: string; rating?: number; link?: string; dayIndex?: number; date?: string; time?: string; endDate?: string; endTime?: string }
+export type ExtractedItem = { type: string; name: string; notes: string; mealType?: string; dayIndex?: number; date?: string; time?: string; endDate?: string; endTime?: string }
 export type ExtractedDest = { name: string; country: string; items: ExtractedItem[] }
 export type ExtractedItinerary = {
   title: string
-  description?: string
-  durationDays?: number
   startDate?: string
   endDate?: string
-  budget?: number
-  currency?: string
-  notes?: string
   destinations: ExtractedDest[]
 }
 
 // The itinerary's shape. Structured output keeps the answer to it; numbers' ranges (days, nights) are checked in
-// lib/planImport, as structured output doesn't take limits.
+// lib/planImport, as structured output doesn't take limits. Only fields the app reads: with more optional ones
+// Claude turned it down ("Schema is too complex").
 const ITINERARY_SCHEMA = {
   type: 'object',
   properties: {
     title: { type: 'string' },
-    description: { type: 'string' },
-    durationDays: { type: 'integer', description: 'Explicit trip duration or last trip-wide scheduled day. Omit if neither is stated; never default to one.' },
     startDate: { type: 'string', description: 'YYYY-MM-DD' },
     endDate: { type: 'string', description: 'YYYY-MM-DD' },
-    budget: { type: 'number' },
-    currency: { type: 'string' },
-    notes: { type: 'string' },
     destinations: {
       type: 'array',
       items: {
@@ -59,7 +50,6 @@ const ITINERARY_SCHEMA = {
                 endDate: { type: 'string', description: 'YYYY-MM-DD: a hotel\'s check-out date, a flight\'s arrival date, or the last day of a multi-day activity. Omit if none.' },
                 nights: { type: 'integer', description: 'Hotels only: nights stayed, from the document or from the days the itinerary spends there. Omit if unclear.' },
                 endTime: { type: 'string', description: 'Local end time, 24-hour HH:MM (check-out time, flight arrival, activity end). Omit if none.' },
-                rating: { type: 'integer', description: 'Always omit: only the traveller rates places.' },
               },
               required: ['type', 'name', 'notes'],
               additionalProperties: false,
@@ -104,7 +94,7 @@ const EXTRACT_RULES = `- Before extracting individual reservations, inspect the 
 - RATINGS: never include a rating. Only the traveller rates places, in the app. Guide or press awards (Michelin stars or keys, Forbes stars, "best of" lists) and general praise are not ratings; mention a notable award in notes instead.
 - HOTELS ON DAYS: for each place to stay in a day-by-day itinerary, set dayIndex to the trip day of check-in (counting from Day 1 of the whole trip) and nights to how many nights are spent there (from the document, or from which days the itinerary spends at that stop).
 - Write notes for someone deciding whether they would want to stay there, do the activity, or visit the restaurant. Keep only concise, generally useful context such as what the experience includes, a notable feature, atmosphere, location context, or a broadly relevant dress code. If there is nothing genuinely useful to say about the place itself, leave notes as an empty string — do not fill it with booking status, confirmation phrases ("confirmed dinner", "reserved", "booked"), or any logistics. Omit: confirmation numbers and dates, cancellation or payment terms, rates, contact details, check-in instructions, transport coordination, seating or dietary requests, and similar personal logistics.
-- Populate startDate/endDate only from actual trip dates in the document (YYYY-MM-DD). Do not use document creation dates or invent dates. Set durationDays from an explicit duration or the final day of a day-by-day itinerary even when calendar dates are absent. If neither is provided, omit durationDays and dates; this is an undated guide, not a one-day trip.
+- Populate startDate/endDate only from actual trip dates in the document (YYYY-MM-DD). Do not use document creation dates or invent dates. If none are given, omit them.
 - Include transportation as "transport": flights, ferries, trains, buses, transfers, car rentals, taxis and rideshare. Never skip a flight: the outbound flight counts even when it departs the evening before the dates in the document's title (an overnight flight leaving Aug 12 for a trip "August 13 to 21" is still an item, dated Aug 12), and so does the flight home. Also preserve explicitly supplied advice about getting around, such as Uber availability, as transport entries. Put each transport item under the destination it serves, never a destination of its own for the city it leaves from: the flight out goes under the first stop of the trip (flying JFK to Lisbon is a Lisbon item, not a New York destination), the flight home under the last stop, and a transfer between stops under the stop it arrives at. For transport, retain useful routes, departure times, flight numbers, and booking advice in notes; put confirmation numbers, booking references, seats and room types in "booking" (kept private to the traveller), never in notes, and never include card or payment details anywhere.`
 
 // Every place needs a location. Imports into a planned trip also say where the trip is going, so places listed
