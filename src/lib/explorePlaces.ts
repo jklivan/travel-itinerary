@@ -27,12 +27,15 @@ export type ExploreSort = 'recommended' | 'travelers' | 'rating'
 
 const MAX_ROWS = 3000
 
-// Where a place is, for the card on broad searches: its destination and country ("Hanoi, Vietnam"); US places just
-// the destination, and no country when the name already says it.
+// Where a place is, for the card on broad searches: the town and country ("Hanoi, Vietnam"), or town and state in the
+// US ("Windham, NY"). A destination saved as a full address keeps only its last two parts.
 const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?|america)$/i
 function areaOf(destination: { name: string; country: string | null }) {
-  const name = destination.name.trim(), country = destination.country?.trim() ?? ''
-  return !country || US.test(country) || name.toLowerCase().includes(country.toLowerCase()) ? name : `${name}, ${country}`
+  const country = destination.country?.trim() ?? ''
+  const parts = destination.name.split(',').map(part => part.trim()).filter(Boolean)
+  while (parts.length > 1 && (US.test(parts.at(-1)!) || (country && parts.at(-1)!.toLowerCase() === country.toLowerCase()))) parts.pop()
+  const town = parts.slice(-2).join(', ')
+  return country && !US.test(country) ? `${town}, ${country}` : town
 }
 
 export async function explorePlaces(locationTerms: string[], viewerId: string | null, itineraryIds: string[] = []): Promise<ExplorePlace[]> {
