@@ -9,5 +9,5 @@ export async function plannerTrip(tripId: string) {
   const userId = (await auth())?.user?.id
   if (!userId || typeof tripId !== 'string' || tripId.length > 100) return null
   const trip = await findPlannerTrip(userId, tripId)
-  return trip ? plannerTripProps(trip) : null
+  return trip ? plannerTripProps(trip, userId) : null
 }

@@ -32,11 +32,11 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   // Their own Postcard address, offered in Import as another way in.
   const inboxToken = (await prisma.user.findUnique({ where: { id: userId }, select: { inboxToken: true } }))?.inboxToken
   // The trip's AI chat, at the top of the page: its latest conversation, carried on. Open when ?chat=open (just made
-  // from a chat, or Plan with AI / Ask AI tapped); otherwise folded. The creator's only.
-  const [aiChat, aiTrip, usual] = isOwner ? await Promise.all([
+  // from a chat, or Plan with AI / Ask AI tapped); otherwise folded. Every trip has it, for its creator and whoever joined.
+  const [aiChat, aiTrip, usual] = await Promise.all([
     prisma.planChat.findFirst({ where: { tripId: id, userId }, orderBy: { updatedAt: 'desc' }, select: { id: true, turns: true } }),
     findPlannerTrip(userId, id), usualTravelers(userId),
-  ]) : [null, null, null]
+  ])
   // Who it was with, filled in for the post step: a trip planned with two or more others is friends; otherwise what the
   // creator's usual group says (kids: family, one: solo, two: couples), when it was still the default family.
   const joinedOthers = trip.members.filter(member => member.status === 'joined').length
@@ -47,7 +47,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
   const today = new Date().toISOString().slice(0, 10)
   const been = trip.datesFlexible ? !!trip.publishedAt || trip.photos.length > 0 || !!trip.tripRating || trip.destinations.some(d => d.items.some(item => item.rating))
     : trip.endDate.toISOString().slice(0, 10) < today
-  const ai = aiTrip ? { chat: aiChat && { id: aiChat.id, turns: aiChat.turns as unknown as Turn[] }, trip: plannerTripProps(aiTrip), usual, open: search.chat === 'open' || !!askItem,
+  const ai = aiTrip ? { chat: aiChat && { id: aiChat.id, turns: aiChat.turns as unknown as Turn[] }, trip: plannerTripProps(aiTrip, userId), usual, open: search.chat === 'open' || !!askItem,
     draft: askItem ? `Tell me more about ${askItem.item.name} (${[askItem.d.name, askItem.d.country].filter(Boolean).join(', ')}): ` : '', ask: search.ask ?? '' } : null
   const group = trip.members.some(member => member.status === 'joined')
   return <>{stillImporting(trip.importingSince) && <ImportingNotice />}<Planner inboxAddress={inboxToken ? inboxAddress(inboxToken) : null} been={been} ai={ai} audienceSuggestion={audienceSuggestion} planDays={search.days === '1'} initialImport={importing} initialDetails={search.details === '1'} initialPost={initialPost} trip={{ id: trip.id, title: trip.title, audience: trip.audience, isPlan: trip.isPlan, visibility: trip.visibility,
