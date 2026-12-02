@@ -35,12 +35,20 @@ const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?|america)$/i
 // Parts that aren't a town: a street ("North Ocean Drive", "12 Rue de Rivoli") or the place's own name (a destination
 // saved as the hotel's address).
 const STREET = /\d|\b(drive|dr|road|rd|street|st|avenue|ave|boulevard|blvd|lane|ln|way|highway|hwy|route|rue|via|calle)\.?$/i
+// Official region names that only lengthen it ("Capri, Metropolitan City of Naples" reads as Capri).
+const REGION = /^(metropolitan city of|province of|county of|region of|city of)\b|\b(county|province|prefecture|municipality)$/i
 function areaOf(destination: { name: string; country: string | null }, placeName: string) {
-  const country = destination.country?.trim() ?? ''
   const own = placeName.trim().toLowerCase()
-  const parts = destination.name.split(',').map(part => part.trim()).filter(part => part && !STREET.test(part) && part.toLowerCase() !== own)
-  while (parts.length > 1 && (US.test(parts.at(-1)!) || (country && parts.at(-1)!.toLowerCase() === country.toLowerCase()))) parts.pop()
-  return { area: parts.slice(-2).join(', '), country: country && !US.test(country) ? country : '' }
+  const split = (text: string | null) => (text ?? '').split(',').map(part => part.trim()).filter(Boolean)
+  // The country field is sometimes a whole address ("North Ocean Drive, Riviera Beach, FL, USA"): its last part is the
+  // country, unless that's the US or a state code; the rest can hold the town.
+  const countryParts = split(destination.country)
+  const last = countryParts.at(-1) ?? ''
+  const country = last && !US.test(last) && !/\d/.test(last) && !/^[A-Z]{2}$/.test(last) ? last : ''
+  const towns = [...split(destination.name), ...countryParts.slice(0, -1)]
+    .filter(part => !STREET.test(part) && !US.test(part) && !REGION.test(part) && part.toLowerCase() !== own && part.toLowerCase() !== country.toLowerCase())
+  const unique = [...new Map(towns.map(part => [part.toLowerCase(), part])).values()]
+  return { area: unique.slice(-2).join(', '), country }
 }
 
 export async function explorePlaces(locationTerms: string[], viewerId: string | null, itineraryIds: string[] = []): Promise<ExplorePlace[]> {

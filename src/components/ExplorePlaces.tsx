@@ -22,12 +22,10 @@ const MAX_LIST = 60
 
 export default function ExplorePlaces({ places, searched, kind, sort, href, signedIn }: { places: ExplorePlace[]; searched: string[]; kind: ExplorePlaceType | null; sort: ExploreSort; href: (change: Record<string, string | null>) => string; signedIn: boolean }) {
   // Where each place is (#236): nothing on a search for one town (Paris: they're all there); the town on a search for a
-  // country or state (Italy, USA, California); the town and country when the search names no place (Skiing, Adventure)
-  // or its places span several countries.
+  // country or state (Italy, USA, California); the town and country when the search names no place (Skiing, Adventure).
   const terms = searched.map(term => term.trim().toLowerCase()).filter(Boolean)
   const inSearchedTown = (place: ExplorePlace) => terms.some(term => place.area.toLowerCase().includes(term))
-  const showArea: AreaShown = terms.length && places.every(inSearchedTown) ? 'none'
-    : terms.length && new Set(places.map(place => place.country).filter(Boolean)).size <= 1 ? 'town' : 'town-country'
+  const showArea: AreaShown = !terms.length ? 'town-country' : places.every(inSearchedTown) ? 'none' : 'town'
   const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
     <div className="mb-5 flex flex-wrap gap-2">
