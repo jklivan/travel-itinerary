@@ -32,9 +32,13 @@ const MAX_ROWS = 3000
 // Where a place is, for the card on broad searches: the town and country ("Hanoi, Vietnam"), or town and state in the
 // US ("Windham, NY"). A destination saved as a full address keeps only its last two parts.
 const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?|america)$/i
-function areaOf(destination: { name: string; country: string | null }) {
+// Parts that aren't a town: a street ("North Ocean Drive", "12 Rue de Rivoli") or the place's own name (a destination
+// saved as the hotel's address).
+const STREET = /\d|\b(drive|dr|road|rd|street|st|avenue|ave|boulevard|blvd|lane|ln|way|highway|hwy|route|rue|via|calle)\.?$/i
+function areaOf(destination: { name: string; country: string | null }, placeName: string) {
   const country = destination.country?.trim() ?? ''
-  const parts = destination.name.split(',').map(part => part.trim()).filter(Boolean)
+  const own = placeName.trim().toLowerCase()
+  const parts = destination.name.split(',').map(part => part.trim()).filter(part => part && !STREET.test(part) && part.toLowerCase() !== own)
   while (parts.length > 1 && (US.test(parts.at(-1)!) || (country && parts.at(-1)!.toLowerCase() === country.toLowerCase()))) parts.pop()
   return { area: parts.slice(-2).join(', '), country: country && !US.test(country) ? country : '' }
 }
@@ -82,7 +86,7 @@ export async function explorePlaces(locationTerms: string[], viewerId: string | 
     const best = [...group.rows].sort((a, b) => score(b) - score(a))[0]
     const photo = group.rows.map(row => row.photoUrl ?? row.photoUrls[0] ?? null).find(Boolean) ?? null
     return {
-      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, ...areaOf(best.destination), photo,
+      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, ...areaOf(best.destination, best.name), photo,
       travelers: users.length, mustGo: users.filter(user => user.must).length,
       rating: ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : null,
       note: best.notes?.trim() ? best.notes.trim().replace(/\s+/g, ' ').slice(0, 220) : null,

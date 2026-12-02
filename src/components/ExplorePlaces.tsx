@@ -27,7 +27,7 @@ export default function ExplorePlaces({ places, searched, kind, sort, href, sign
   const terms = searched.map(term => term.trim().toLowerCase()).filter(Boolean)
   const inSearchedTown = (place: ExplorePlace) => terms.some(term => place.area.toLowerCase().includes(term))
   const showArea: AreaShown = terms.length && places.every(inSearchedTown) ? 'none'
-    : terms.length && new Set(places.map(place => place.country)).size <= 1 ? 'town' : 'town-country'
+    : terms.length && new Set(places.map(place => place.country).filter(Boolean)).size <= 1 ? 'town' : 'town-country'
   const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
     <div className="mb-5 flex flex-wrap gap-2">
