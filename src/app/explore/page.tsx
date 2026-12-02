@@ -306,17 +306,23 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
       }
     }
 
-    // Places: what travelers stayed at, ate at and did in the place searched (see lib/explorePlaces). A search without a
-    // place takes them from the trips found below.
-    const placesPromise = parsed.locationTerms.length ? explorePlaces(parsed.locationTerms, userId) : null
+    // Places: what travelers stayed at, ate at and did in the place searched (see lib/explorePlaces). A search that's
+    // more than a place (Skiing Europe, Europe with kids) or no place at all takes them from the trips found below.
+    const narrowed = !!(where.tags || where.audience || where.budget || where.postType)
+    const placesPromise = parsed.locationTerms.length && !narrowed ? explorePlaces(parsed.locationTerms, userId) : null
     let { itineraries, bucketSet } = await fetchItineraries(where, userId)
     // A place search that finds nothing with the extra filters the AI read into it (vibes, who it's for, budget)
     // falls back to just the place, so "california" still finds every California trip.
-    if (!itineraries.length && where.destinations && (where.tags || where.audience || where.budget || where.postType)) {
+    let fellBack = false
+    if (!itineraries.length && where.destinations && narrowed) {
       ({ itineraries, bucketSet } = await fetchItineraries({ destinations: where.destinations }, userId))
+      fellBack = true
     }
 
-    const places = placesPromise ? await placesPromise : await explorePlaces([], userId, itineraries.map(itinerary => itinerary.id))
+    // A narrowed search that found no trips fell back to just the place, so its Places do too.
+    const places = placesPromise ? await placesPromise
+      : fellBack ? await explorePlaces(parsed.locationTerms, userId)
+      : await explorePlaces(parsed.locationTerms, userId, itineraries.map(itinerary => itinerary.id))
     const tab = places.length && params.tab !== 'itineraries' ? 'places' : 'itineraries'
     const kind = EXPLORE_PLACE_TYPES.find(type => type === params.kind) ?? null
     const sort: ExploreSort = params.sort === 'travelers' || params.sort === 'rating' ? params.sort : 'recommended'

@@ -59,7 +59,8 @@ export async function explorePlaces(locationTerms: string[], viewerId: string | 
       where: {
         type: { in: EXPLORE_PLACE_TYPES },
         NOT: { tags: { has: '__option' } },
-        destination: { ...(where.length ? { OR: where } : { itineraryId: { in: itineraryIds.slice(0, 500) } }), itinerary: { visibility: 'public', user: notBlocked(viewerId) } },
+        // The searched place, the trips the search found, or both (Skiing Europe: the European part of ski trips, #231).
+        destination: { ...(where.length ? { OR: where } : {}), ...(itineraryIds.length ? { itineraryId: { in: itineraryIds.slice(0, 500) } } : {}), itinerary: { visibility: 'public', user: notBlocked(viewerId) } },
       },
       select: { id: true, name: true, type: true, placeId: true, rating: true, tags: true, notes: true, photoUrl: true, photoUrls: true,
         destination: { select: { name: true, country: true, itinerary: { select: { userId: true } } } } },
