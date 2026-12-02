@@ -1,5 +1,6 @@
 export type PhotoAttribution = { displayName: string; uri?: string }
-export type PlacePhoto = { url: string; authors: PhotoAttribution[]; mapsUrl: string; placeId: string; address?: string }
+// town: set when it's a photo of the place's town, not the place (Google had none of the place itself).
+export type PlacePhoto = { url: string; authors: PhotoAttribution[]; mapsUrl: string; placeId: string; address?: string; town?: string }
 type Candidate = { id?: string; displayName?: { text?: string }; formattedAddress?: string; photos?: { name?: string; authorAttributions?: PhotoAttribution[] }[] }
 const words = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -51,13 +52,37 @@ export async function findPlacePhoto(place: { name: string; city: string; countr
       else if (place.loose && !matches.length && top && loosePlaceMatch(place.name, place.city, place.country, top)) candidate = top
       else return null
     }
-    const photo = candidate?.photos?.[0]
-    if (!photo?.name || !/^places\/[^/]+\/photos\/[^/]+$/.test(photo.name) || !candidate?.id) return null
-    const response = await fetch(`https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=400&skipHttpRedirect=true`, { headers, cache: 'no-store', signal })
+    return await photoOf(candidate, headers, signal)
+  } catch { return null }
+}
+
+// The first Google photo of a place or town Google found, as a link the browser can load, with its credits.
+async function photoOf(candidate: Candidate | undefined, headers: Record<string, string>, signal: AbortSignal): Promise<PlacePhoto | null> {
+  const photo = candidate?.photos?.[0]
+  if (!photo?.name || !/^places\/[^/]+\/photos\/[^/]+$/.test(photo.name) || !candidate?.id) return null
+  const response = await fetch(`https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=400&skipHttpRedirect=true`, { headers, cache: 'no-store', signal })
+  if (!response.ok) return null
+  const data = await response.json() as { photoUri?: string }
+  if (!data.photoUri || !data.photoUri.startsWith('https://')) return null
+  return { url: data.photoUri, authors: (photo.authorAttributions ?? []).map(author => ({ displayName: author.displayName, uri: author.uri?.startsWith('https://') ? author.uri : undefined })), mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(candidate.displayName?.text ?? candidate.formattedAddress ?? '')}&query_place_id=${encodeURIComponent(candidate.id)}`, placeId: candidate.id, address: candidate.formattedAddress }
+}
+
+// A Google photo of the town a place is in, for a place Google has no photo of (#234): Google has photos of even small
+// towns (Gladstone, NJ), taken by people there, unlike a stock photo site. Only a town, area or landmark result counts,
+// never a business that happens to match.
+const AREA_TYPES = ['locality', 'sublocality', 'neighborhood', 'postal_town', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'colloquial_area', 'natural_feature', 'island', 'archipelago']
+export async function findTownPhoto(town: string, country: string | null | undefined, apiKey: string): Promise<PlacePhoto | null> {
+  const headers = { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey }
+  const signal = AbortSignal.timeout(8000)
+  try {
+    const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST', headers: { ...headers, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.photos,places.types' },
+      body: JSON.stringify({ textQuery: [town, country].filter(Boolean).join(', '), pageSize: 3 }), cache: 'no-store', signal,
+    })
     if (!response.ok) return null
-    const data = await response.json() as { photoUri?: string }
-    if (!data.photoUri || !data.photoUri.startsWith('https://')) return null
-    return { url: data.photoUri, authors: (photo.authorAttributions ?? []).map(author => ({ displayName: author.displayName, uri: author.uri?.startsWith('https://') ? author.uri : undefined })), mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}&query_place_id=${encodeURIComponent(candidate.id)}`, placeId: candidate.id, address: candidate.formattedAddress }
+    const data = await response.json() as { places?: (Candidate & { types?: string[] })[] }
+    const area = (data.places ?? []).find(candidate => candidate.photos?.length && candidate.types?.some(type => AREA_TYPES.includes(type)))
+    return await photoOf(area, headers, signal)
   } catch { return null }
 }
 

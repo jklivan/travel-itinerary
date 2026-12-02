@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/auth'
-import { findPlaceAddress, findPlacePhoto } from '@/lib/placePhoto'
+import { findPlaceAddress, findPlacePhoto, findTownPhoto } from '@/lib/placePhoto'
 import { eventPhotos } from '@/lib/eventPhotos'
 
 export async function GET(request: NextRequest) {
@@ -32,8 +32,10 @@ export async function GET(request: NextRequest) {
   const photo = await findPlacePhoto({ name: item.name, placeId: item.placeId, city: item.destination.name, country: item.destination.country, loose }, apiKey)
   if (photo && loose) await prisma.destItem.updateMany({ where: { id: item.id, placeId: null }, data: { placeId: photo.placeId } }).catch(() => {})
   await saveAddress(photo?.address)
-  // Google has no photo of it: nothing, so the card shows its designed placeholder (kind, icon and initials). A stock
-  // photo of the town was often unrelated: a Jersey City train station for a Gladstone tavern, the same one for two
-  // places. A trip's cover still falls back to a stock photo of the destination (api/trip-stock-photo).
-  return reply(photo)
+  if (photo || item.type === 'transport' || item.destination.name === 'Destination to decide') return reply(photo)
+  // Google has no photo of the place: a Google photo of its town (Gladstone, NJ), marked as the town's so it isn't
+  // taken for the place. Never a stock photo: those were often unrelated (a Jersey City train station for a Gladstone
+  // tavern). With no town photo either, the card shows its designed placeholder (kind, icon and initials).
+  const town = await findTownPhoto(item.destination.name, item.destination.country, apiKey)
+  return reply(town ? { ...town, town: item.destination.name.split(',')[0].trim() } : null)
 }

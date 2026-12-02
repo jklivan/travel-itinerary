@@ -31,7 +31,7 @@ export default function PlacePhoto({ itemId, name, photos = [], thumbnailClass, 
     if (element.current) observer.observe(element.current)
     return () => { observer.disconnect(); controller.abort() }
   }, [itemId])
-  const displayPhoto = storedPhoto ? { url: storedPhoto, mapsUrl: '' } : photo
+  const displayPhoto: { url: string; mapsUrl: string; town?: string } | null = storedPhoto ? { url: storedPhoto, mapsUrl: '' } : photo
   if (fullWidth) return <div ref={element} className="shrink-0" style={displayPhoto && !failed ? { width: '100%' } : { minHeight: 1 }}>
     <div className={thumbnailClass} style={displayPhoto && !failed ? { width: '100%' } : { display: 'none' }}>
       {displayPhoto && !failed && <>
@@ -39,7 +39,7 @@ export default function PlacePhoto({ itemId, name, photos = [], thumbnailClass, 
         <img src={sizedPhoto(displayPhoto.url, 1080)} alt={name} className="h-full w-full object-cover" onError={() => setFailed(true)} />
       </>}
     </div>
-    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} className="mt-1 block text-xs text-muted">View place on <span translate="no">Google Maps</span></a>}
+    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} className="mt-1 block text-xs text-muted">{displayPhoto.town ? `A photo of ${displayPhoto.town} on ` : 'View place on '}<span translate="no">Google Maps</span></a>}
   </div>
   // Card thumbnails: a photo polaroid that keeps its size with or without a photo, so the illustrated fallback always has room.
   // Google's credit sits in the polaroid's bottom strip.
@@ -50,6 +50,6 @@ export default function PlacePhoto({ itemId, name, photos = [], thumbnailClass, 
         <img src={sizedPhoto(displayPhoto.url, 640)} alt={name} className="absolute inset-0 h-full w-full object-cover" onError={() => setFailed(true)} />
       </> : fallback}
     </span>
-    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} onClick={event => event.stopPropagation()} className="photo-polaroid-credit relative z-[2]">Photo: <span translate="no">Google Maps</span></a>}
+    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} onClick={event => event.stopPropagation()} className="photo-polaroid-credit relative z-[2]">{displayPhoto.town ? `${displayPhoto.town} · ` : 'Photo: '}<span translate="no">Google Maps</span></a>}
   </div>
 }
