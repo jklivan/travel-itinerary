@@ -22,7 +22,8 @@ const CATEGORY: Record<string, string> = { hotel: 'Accommodation', food_drink: '
 // its photo, how many travelers went and said Must go, their stars, what they wrote, Add to trip, and the trips.
 // Reached from Explore's places and from "Community rating" in a place's details.
 export default async function PlacePage({ params }: { params: Promise<{ itemId: string }> }) {
-  const { itemId } = await params
+  // Imported places' ids can have a colon ("…:0"), which reaches the page still percent-encoded ("%3A").
+  const itemId = decodeURIComponent((await params).itemId)
   const userId = (await auth())?.user?.id ?? null
   const item = await prisma.destItem.findUnique({ where: { id: itemId }, select: { name: true, type: true, tags: true, placeId: true, destination: { select: { name: true, country: true, itinerary: { select: { visibility: true, userId: true } } } } } })
   // A draft's places, and transport its owner keeps private, are only for the owner.
