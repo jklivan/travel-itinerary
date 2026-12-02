@@ -58,8 +58,8 @@ test('photo endpoint skips uploads and denies another user’s unpublished trip'
       if (name === '@/lib/prisma') return { prisma: { destItem: { findUnique: async () => ({ name: 'Hotel', photoUrls: scenario === 'uploaded' ? ['/mine.jpg'] : [], destination: { name: 'Ibiza', itinerary: { visibility: scenario === 'private' ? 'draft' : 'public', userId: 'owner' } } }) } } }
       if (name === '@/auth') return { auth: async () => null }
       if (name === '@/lib/eventPhotos') return { eventPhotos: (photos) => photos }
-      if (name === '@/lib/placePhoto') return { findPlacePhoto: async () => { lookups++; return null } }
-      if (name === '@/lib/stockPhoto') return { fetchStockPhoto: async () => null }
+      // No photo of the place, so the town's is looked up too (never a stock photo).
+      if (name === '@/lib/placePhoto') return { findPlacePhoto: async () => { lookups++; return null }, findTownPhoto: async () => null }
       return {}
     } }
     vm.runInNewContext(code, context)

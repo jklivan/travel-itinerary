@@ -52,19 +52,19 @@ export async function findPlacePhoto(place: { name: string; city: string; countr
       else if (place.loose && !matches.length && top && loosePlaceMatch(place.name, place.city, place.country, top)) candidate = top
       else return null
     }
-    return await photoOf(candidate, headers, signal)
+    return await photoOf(candidate, headers, signal, place.name)
   } catch { return null }
 }
 
 // The first Google photo of a place or town Google found, as a link the browser can load, with its credits.
-async function photoOf(candidate: Candidate | undefined, headers: Record<string, string>, signal: AbortSignal): Promise<PlacePhoto | null> {
+async function photoOf(candidate: Candidate | undefined, headers: Record<string, string>, signal: AbortSignal, name: string): Promise<PlacePhoto | null> {
   const photo = candidate?.photos?.[0]
   if (!photo?.name || !/^places\/[^/]+\/photos\/[^/]+$/.test(photo.name) || !candidate?.id) return null
   const response = await fetch(`https://places.googleapis.com/v1/${photo.name}/media?maxWidthPx=400&skipHttpRedirect=true`, { headers, cache: 'no-store', signal })
   if (!response.ok) return null
   const data = await response.json() as { photoUri?: string }
   if (!data.photoUri || !data.photoUri.startsWith('https://')) return null
-  return { url: data.photoUri, authors: (photo.authorAttributions ?? []).map(author => ({ displayName: author.displayName, uri: author.uri?.startsWith('https://') ? author.uri : undefined })), mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(candidate.displayName?.text ?? candidate.formattedAddress ?? '')}&query_place_id=${encodeURIComponent(candidate.id)}`, placeId: candidate.id, address: candidate.formattedAddress }
+  return { url: data.photoUri, authors: (photo.authorAttributions ?? []).map(author => ({ displayName: author.displayName, uri: author.uri?.startsWith('https://') ? author.uri : undefined })), mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(candidate.id)}`, placeId: candidate.id, address: candidate.formattedAddress }
 }
 
 // A Google photo of the town a place is in, for a place Google has no photo of (#234): Google has photos of even small
@@ -82,7 +82,7 @@ export async function findTownPhoto(town: string, country: string | null | undef
     if (!response.ok) return null
     const data = await response.json() as { places?: (Candidate & { types?: string[] })[] }
     const area = (data.places ?? []).find(candidate => candidate.photos?.length && candidate.types?.some(type => AREA_TYPES.includes(type)))
-    return await photoOf(area, headers, signal)
+    return await photoOf(area, headers, signal, [town, country].filter(Boolean).join(', '))
   } catch { return null }
 }
 
