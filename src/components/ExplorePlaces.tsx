@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { Camera, ChevronRight, Hotel, UserRound, Utensils } from 'lucide-react'
+import { Camera, ChevronRight, Hotel, MapPin, UserRound, Utensils } from 'lucide-react'
 import RatingStars from '@/components/RatingStars'
 import Stamp from '@/components/ui/Stamp'
 import GooglePlaceThumb from '@/components/GooglePlaceThumb'
@@ -21,7 +21,9 @@ const TOP = 3
 const MAX_LIST = 60
 
 export default function ExplorePlaces({ places, kind, sort, href, signedIn }: { places: ExplorePlace[]; kind: ExplorePlaceType | null; sort: ExploreSort; href: (change: Record<string, string | null>) => string; signedIn: boolean }) {
-  const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} signedIn={signedIn} back={href({})} />
+  // Places from more than one destination (a broad search: Adventure, USA, Skiing) say where each one is (#236).
+  const showArea = new Set(places.map(place => place.area.toLowerCase())).size > 1
+  const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
     <div className="mb-5 flex flex-wrap gap-2">
       <Link href={href({ kind: null, sort: null })} aria-current={!kind ? 'true' : undefined} className="chip">All</Link>
@@ -48,7 +50,7 @@ export default function ExplorePlaces({ places, kind, sort, href, signedIn }: { 
   </>
 }
 
-function PlaceCard({ place, signedIn, back }: { place: ExplorePlace; signedIn: boolean; back: string }) {
+function PlaceCard({ place, showArea, signedIn, back }: { place: ExplorePlace; showArea: boolean; signedIn: boolean; back: string }) {
   const { eyebrow, Icon } = KINDS[place.type]
   return <article className={`${styles.card} ${styles[place.type]}`}>
     <div className={`${styles.thumbnail} photo-polaroid`}>
@@ -65,6 +67,7 @@ function PlaceCard({ place, signedIn, back }: { place: ExplorePlace; signedIn: b
           <p className={styles.eyebrow}>{eyebrow}</p>
           {/* The name opens the place; the whole card is its tap area, under the + button. */}
           <h3 className={styles.placeName}><Link href={`/place/${place.itemId}`} className="after:absolute after:inset-0 after:content-['']">{place.name}</Link></h3>
+          {showArea && place.area && <p className="mt-0.5 flex items-center gap-1 text-xs text-muted"><MapPin size={12} className="shrink-0" /><span className="min-w-0 truncate">{place.area}</span></p>}
         </div>
         <AddToTripButton round itemId={place.itemId} placeName={place.name} signedIn={signedIn} back={back} />
       </div>

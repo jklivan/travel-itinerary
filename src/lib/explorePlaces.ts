@@ -27,6 +27,14 @@ export type ExploreSort = 'recommended' | 'travelers' | 'rating'
 
 const MAX_ROWS = 3000
 
+// Where a place is, for the card on broad searches: its destination and country ("Hanoi, Vietnam"); US places just
+// the destination, and no country when the name already says it.
+const US = /^(us|usa|u\.s\.a?\.?|united states( of america)?|america)$/i
+function areaOf(destination: { name: string; country: string | null }) {
+  const name = destination.name.trim(), country = destination.country?.trim() ?? ''
+  return !country || US.test(country) || name.toLowerCase().includes(country.toLowerCase()) ? name : `${name}, ${country}`
+}
+
 export async function explorePlaces(locationTerms: string[], viewerId: string | null, itineraryIds: string[] = []): Promise<ExplorePlace[]> {
   const where = locationTerms.flatMap(locationConditions)
   if (!where.length && !itineraryIds.length) return []
@@ -38,7 +46,7 @@ export async function explorePlaces(locationTerms: string[], viewerId: string | 
         destination: { ...(where.length ? { OR: where } : { itineraryId: { in: itineraryIds.slice(0, 500) } }), itinerary: { visibility: 'public', user: notBlocked(viewerId) } },
       },
       select: { id: true, name: true, type: true, placeId: true, rating: true, tags: true, notes: true, photoUrl: true, photoUrls: true,
-        destination: { select: { name: true, itinerary: { select: { userId: true } } } } },
+        destination: { select: { name: true, country: true, itinerary: { select: { userId: true } } } } },
       orderBy: { id: 'asc' },
       take: MAX_ROWS,
     }),
@@ -70,7 +78,7 @@ export async function explorePlaces(locationTerms: string[], viewerId: string | 
     const best = [...group.rows].sort((a, b) => score(b) - score(a))[0]
     const photo = group.rows.map(row => row.photoUrl ?? row.photoUrls[0] ?? null).find(Boolean) ?? null
     return {
-      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, area: best.destination.name, photo,
+      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, area: areaOf(best.destination), photo,
       travelers: users.length, mustGo: users.filter(user => user.must).length,
       rating: ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : null,
       note: best.notes?.trim() ? best.notes.trim().replace(/\s+/g, ' ').slice(0, 220) : null,
