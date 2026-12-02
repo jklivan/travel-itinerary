@@ -306,8 +306,9 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
       }
     }
 
-    // Places: what travelers stayed at, ate at and did in the place searched (see lib/explorePlaces).
-    const placesPromise = explorePlaces(parsed.locationTerms, userId)
+    // Places: what travelers stayed at, ate at and did in the place searched (see lib/explorePlaces). A search without a
+    // place takes them from the trips found below.
+    const placesPromise = parsed.locationTerms.length ? explorePlaces(parsed.locationTerms, userId) : null
     let { itineraries, bucketSet } = await fetchItineraries(where, userId)
     // A place search that finds nothing with the extra filters the AI read into it (vibes, who it's for, budget)
     // falls back to just the place, so "california" still finds every California trip.
@@ -315,7 +316,7 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
       ({ itineraries, bucketSet } = await fetchItineraries({ destinations: where.destinations }, userId))
     }
 
-    const places = await placesPromise
+    const places = placesPromise ? await placesPromise : await explorePlaces([], userId, itineraries.map(itinerary => itinerary.id))
     const tab = places.length && params.tab !== 'itineraries' ? 'places' : 'itineraries'
     const kind = EXPLORE_PLACE_TYPES.find(type => type === params.kind) ?? null
     const sort: ExploreSort = params.sort === 'travelers' || params.sort === 'rating' ? params.sort : 'recommended'
@@ -340,8 +341,8 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
             </Link>
           </li>)}</ul>
         </section>}
-        {/* Places (hotels, restaurants, activities travelers went to) and Itineraries (trips), when the search names a
-            place; otherwise just the trips. The tab, kind and sort live in the address. */}
+        {/* Places (hotels, restaurants, activities travelers went to) and Itineraries (trips), for every search that finds
+            any: the place searched, or the trips a style or person search found. The tab, kind and sort live in the address. */}
         {places.length > 0 && <nav aria-label="Search results" className="tabs mb-4">
           <Link href={href({ tab: null, kind: null, sort: null })} aria-current={tab === 'places' ? 'page' : undefined} className="tab">Places</Link>
           <Link href={href({ tab: 'itineraries', kind: null, sort: null })} aria-current={tab === 'itineraries' ? 'page' : undefined} className="tab">Itineraries</Link>

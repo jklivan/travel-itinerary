@@ -4,7 +4,9 @@ import { locationConditions } from '@/lib/locationMatch'
 import { getRecommendation } from '@/lib/placeRecommendation'
 
 // Explore search's Places: every hotel, restaurant and activity in public trips to the searched place, one entry per
-// real place (the same Google place, or the same name and kind), counted across the travelers who went.
+// real place (the same Google place, or the same name and kind), counted across the travelers who went. A search with
+// no place in it (Skiing, Adventure, a person) takes them from the trips it found instead, so every search has the same
+// Places and Itineraries view (#235).
 export type ExplorePlaceType = 'hotel' | 'food_drink' | 'activity'
 export const EXPLORE_PLACE_TYPES: ExplorePlaceType[] = ['hotel', 'food_drink', 'activity']
 export type ExplorePlace = {
@@ -25,15 +27,15 @@ export type ExploreSort = 'recommended' | 'travelers' | 'rating'
 
 const MAX_ROWS = 3000
 
-export async function explorePlaces(locationTerms: string[], viewerId: string | null): Promise<ExplorePlace[]> {
+export async function explorePlaces(locationTerms: string[], viewerId: string | null, itineraryIds: string[] = []): Promise<ExplorePlace[]> {
   const where = locationTerms.flatMap(locationConditions)
-  if (!where.length) return []
+  if (!where.length && !itineraryIds.length) return []
   const [rows, follows] = await Promise.all([
     prisma.destItem.findMany({
       where: {
         type: { in: EXPLORE_PLACE_TYPES },
         NOT: { tags: { has: '__option' } },
-        destination: { OR: where, itinerary: { visibility: 'public', user: notBlocked(viewerId) } },
+        destination: { ...(where.length ? { OR: where } : { itineraryId: { in: itineraryIds.slice(0, 500) } }), itinerary: { visibility: 'public', user: notBlocked(viewerId) } },
       },
       select: { id: true, name: true, type: true, placeId: true, rating: true, tags: true, notes: true, photoUrl: true, photoUrls: true,
         destination: { select: { name: true, itinerary: { select: { userId: true } } } } },
