@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { ArrowUp, Bookmark, ChevronDown, ChevronRight, History, Mail, PenLine } from 'lucide-react'
+import { ArrowUp, Bookmark, ChevronDown, ChevronRight, History, Mail, Plus } from 'lucide-react'
 import Image from 'next/image'
 import EmailPlansIn from '@/components/EmailPlansIn'
 import { BUDGETS, TRAVELERS, VIBES, type TravelPreferences } from '@/lib/travelPreferences'
@@ -40,18 +40,19 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
   const plans = allPlans ? landing.plans : landing.plans.slice(0, 4)
 
   return <div className="mx-auto max-w-2xl px-4 pb-7 pt-4 text-ink">
-    <section className="panel bg-transparent p-4 sm:p-6" aria-labelledby="plan-heading">
+    {/* Jen's layout (#216): no box; the title first, then the photos, the question and the ways in, like the other pages. */}
+    <section aria-labelledby="plan-heading">
+      <h1 id="plan-heading" className="page-title whitespace-nowrap">Plan with Postcard</h1>
+      <p className="page-subtitle !text-base !text-ink-soft">Ideas, itineraries, hotels and restaurants, based on what you and your friends love.</p>
       {/* Three polaroids of trips (friends' when they've posted some), slightly fanned. */}
-      <div aria-hidden="true" className="flex justify-center px-1 pt-2">
+      <div aria-hidden="true" className="mt-6 flex justify-center px-1">
         {photos.map((photo, index) => <span key={photo} className={`photo-polaroid -mx-2.5 w-[38%] max-w-56 ${TILTS[index]}`}>
           <span className="photo-polaroid-image relative block aspect-[5/4]"><Image src={photo} alt="" fill sizes="(min-width: 640px) 224px, 38vw" className="object-cover" /></span>
         </span>)}
       </div>
-      <h1 id="plan-heading" className="type-title trip-title mt-6 whitespace-nowrap tracking-normal sm:text-display">Plan with Postcard</h1>
-      <p className="mt-2 text-sm text-muted">Ideas, itineraries, hotels and restaurants, based on what you and your friends love.</p>
-      <form className="mt-4 flex items-center gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
+      <form className="mt-7 flex items-center gap-2" onSubmit={event => { event.preventDefault(); submit() }}>
         <label className="min-w-0 flex-1"><span className="sr-only">Tell me about your trip</span>
-          <input value={text} onChange={event => setText(event.target.value)} maxLength={4000} placeholder="Tell me about your trip…" className="field" /></label>
+          <input value={text} onChange={event => setText(event.target.value)} maxLength={4000} placeholder="Plan 5 days in Mallorca with kids" className="field" /></label>
         <button type="submit" disabled={busy || !text.trim()} aria-label="Ask Postcard" className="btn btn-primary w-11 shrink-0 !px-0"><ArrowUp size={18} /></button>
       </form>
       <div className="mt-3 flex items-center justify-between gap-3 text-sm">
@@ -73,9 +74,9 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
     </section>
 
     {/* The ways in without AI: an itinerary from elsewhere (their Postcard address, unfolded here), or by hand. */}
-    <div className="mt-4 grid grid-cols-2 divide-x divide-line border-b border-line pb-4 text-sm font-medium text-link">
-      <button type="button" aria-expanded={emailOpen} aria-controls="email-plans-in" onClick={() => setEmailOpen(open => !open)} className="flex items-center justify-center gap-2 py-2"><Mail size={18} />Email an itinerary</button>
-      <Link href="/plan" className="flex items-center justify-center gap-2 py-2"><PenLine size={18} />Add a new trip</Link>
+    <div className="mt-4 grid grid-cols-2 border-y border-line py-1.5 text-sm font-medium text-link">
+      <button type="button" aria-expanded={emailOpen} aria-controls="email-plans-in" onClick={() => setEmailOpen(open => !open)} className="flex items-center justify-center gap-2 py-2"><Mail size={18} />Import by email</button>
+      <Link href="/plan" className="flex items-center justify-center gap-2 py-2"><Plus size={18} />New trip</Link>
     </div>
     {emailOpen && <div id="email-plans-in" className="panel mt-3 overflow-hidden"><EmailPlansIn initialAddress={landing.inboxAddress} /></div>}
 
