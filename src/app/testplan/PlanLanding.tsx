@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { ArrowUp, Bookmark, ChevronDown, ChevronRight, History, Mail, PenLine } from 'lucide-react'
 import Image from 'next/image'
 import EmailPlansIn from '@/components/EmailPlansIn'
-import { BUDGETS, TRAVELERS, TRAVELER_LABELS, VIBES, WHEN, type TravelPreferences } from '@/lib/travelPreferences'
+import { BUDGETS, TRAVELERS, VIBES, type TravelPreferences } from '@/lib/travelPreferences'
 
 // What the start page loads besides the past chats: how many trips are in Saved (its row at the bottom), their
 // Postcard address (for Email an itinerary), their private plans with a photo each, and up to three photos from
@@ -14,6 +14,8 @@ export type Landing = { savedCount: number; plans: { id: string; title: string; 
 
 // Postcard's own photos for the polaroids when friends haven't posted enough trips with covers.
 const BRAND_PHOTOS = ['/brand/plan-postcard-capri.jpg', '/brand/welcome-harbor.jpg', '/brand/plan-hero-capri-sunny.jpg']
+// Who's going, in short (#222).
+const SHORT_TRAVELERS: Record<typeof TRAVELERS[number], string> = { Solo: 'Solo', Couple: 'Couples', 'Family with kids': 'With kids', Friends: 'Friends' }
 const TILTS = ['-rotate-6 translate-y-2', 'z-10 -translate-y-1', 'rotate-6 translate-y-2']
 
 // Plan with Postcard's start page (the bottom bar's Plan button), one card at the top: polaroids, the question box,
@@ -26,14 +28,13 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
   const [allPlans, setAllPlans] = useState(false)
   const [emailOpen, setEmailOpen] = useState(false)
   const [travelers, setTravelers] = useState('')
-  const [when, setWhen] = useState('')
   const [budget, setBudget] = useState<number | null>(null)
   const [vibes, setVibes] = useState<string[]>([])
-  const picked = !!(travelers || when || budget || vibes.length)
+  const picked = !!(travelers || budget || vibes.length)
   function submit() {
     const message = text.trim()
     if (!message || busy) return
-    onSend(message, picked ? { travelers, length: '', budget, destinationTypes: [], activities: [], when: when || undefined, vibes } : undefined)
+    onSend(message, picked ? { travelers, length: '', budget, destinationTypes: [], activities: [], vibes } : undefined)
   }
   const photos = [...(landing.heroPhotos ?? []), ...BRAND_PHOTOS].slice(0, 3)
   const plans = allPlans ? landing.plans : landing.plans.slice(0, 4)
@@ -59,11 +60,11 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
         {history.length > 0 && <button type="button" aria-expanded={showHistory} onClick={() => setShowHistory(open => !open)} className="inline-flex items-center gap-1.5 font-medium text-link"><History size={16} />Chat history</button>}
       </div>
       {/* All optional: whatever's picked goes to the planner with the question. */}
-      {showPreferences && <div className="panel-inset mt-3 space-y-4 p-4">
-        <Choices label="Who’s going" options={TRAVELERS.map(value => ({ value, label: TRAVELER_LABELS[value] }))} chosen={[travelers]} onPick={value => setTravelers(current => current === value ? '' : value)} />
-        <Choices label="When" options={WHEN.filter(value => value !== 'Specific dates').map(value => ({ value, label: value }))} chosen={[when]} onPick={value => setWhen(current => current === value ? '' : value)} />
-        <Choices label="Budget" options={BUDGETS.map(option => ({ value: String(option.value), label: `${option.label} ${option.hint}` }))} chosen={[String(budget)]} onPick={value => setBudget(current => current === Number(value) ? null : Number(value))} />
-        <Choices label="Vibe" options={VIBES.map(value => ({ value, label: value }))} chosen={vibes} onPick={value => setVibes(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value])} />
+      {/* Compact, as Jen laid it out (#222): short labels, smaller pills, no When (the question covers it). */}
+      {showPreferences && <div className="panel-inset mt-3 space-y-3 p-3">
+        <Choices label="Who’s going" options={TRAVELERS.map(value => ({ value, label: SHORT_TRAVELERS[value] }))} chosen={[travelers]} onPick={value => setTravelers(current => current === value ? '' : value)} />
+        <Choices label="Budget" options={BUDGETS.map(option => ({ value: String(option.value), label: option.label }))} chosen={[String(budget)]} onPick={value => setBudget(current => current === Number(value) ? null : Number(value))} />
+        <Choices label="Vibe" options={VIBES.map(value => ({ value, label: value === 'Relaxing' ? 'Relax' : value }))} chosen={vibes} onPick={value => setVibes(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value])} />
       </div>}
       {showHistory && <ul className="mt-3 divide-y divide-line-soft border-t border-line-soft">
         {history.map(chat => <li key={chat.id}><Link href={`/testplan?chat=${chat.id}`} className="flex items-center gap-3 py-3 text-sm text-ink">
@@ -104,7 +105,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
 }
 
 function Choices({ label, options, chosen, onPick }: { label: string; options: { value: string; label: string }[]; chosen: string[]; onPick: (value: string) => void }) {
-  return <fieldset><legend className="field-label mb-2">{label}</legend>
-    <div className="flex flex-wrap gap-2">{options.map(option => <button key={option.value} type="button" aria-pressed={chosen.includes(option.value)} onClick={() => onPick(option.value)} className="chip">{option.label}</button>)}</div>
+  return <fieldset><legend className="field-label mb-1.5">{label}</legend>
+    <div className="flex flex-wrap gap-1.5">{options.map(option => <button key={option.value} type="button" aria-pressed={chosen.includes(option.value)} onClick={() => onPick(option.value)} className="chip min-h-8 px-2.5">{option.label}</button>)}</div>
   </fieldset>
 }
