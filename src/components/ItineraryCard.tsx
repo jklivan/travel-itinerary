@@ -78,10 +78,15 @@ export default function ItineraryCard({
   const isGuide = days === null
   const stamp = TRIP_STAMPS.find(stamp => stamp.value === tripRating)
   const coverColor = hashPick(title, COVER_COLORS)
-  // The picture: the chosen cover, else any photo on the trip (trip or place photos), else a Google photo of
-  // one of its places. The colour only shows when none of those exist.
-  const cover = coverPhoto ?? photos[0]?.url ?? null
-  const placeIds = cover ? [] : destinations.flatMap(destination => destination.items).flatMap(item => item.id ? [item.id] : []).slice(0, 4)
+  // The picture: the chosen cover, else any photo on the trip (trip or place photos), else a Google photo of one of
+  // its places, the hotel first. A stock photo (Pexels, added when a trip is posted without photos) comes last: for a
+  // small town it can be a random street (#234), so a Google photo of the hotel or the places goes before it.
+  const stock = !!coverPhoto && /^https:\/\/images\.pexels\.com\//.test(coverPhoto)
+  const cover = (stock ? null : coverPhoto) ?? photos[0]?.url ?? null
+  const order: Record<string, number> = { hotel: 0, activity: 1, food_drink: 2 }
+  const placeIds = cover ? [] : destinations.flatMap(destination => destination.items)
+    .filter(item => item.id && item.type in order).sort((a, b) => order[a.type] - order[b.type])
+    .map(item => item.id!).slice(0, 4)
   const season = tripSeason({ startDate, endDate, datesFlexible: !hasTripDates({ startDate, endDate, datesFlexible, postType }), postType: isGuide ? 'guide' : postType, bestMonths })
 
   const location = tripLocationLabel(destinations)
