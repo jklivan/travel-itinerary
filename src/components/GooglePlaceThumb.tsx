@@ -5,7 +5,8 @@ import { sizedPhoto } from '@/lib/photoSizing'
 
 // For a posted place with no saved photo: the same Google photo the planner shows, laid over the card's
 // placeholder once it loads (the placeholder stays if Google has nothing). Fetched when scrolled into view.
-export default function GooglePlaceThumb({ itemId }: { itemId: string }) {
+// size: the photo's width (a card's thumbnail by default; the place page's big photo asks for more).
+export default function GooglePlaceThumb({ itemId, size = 256 }: { itemId: string; size?: 256 | 640 | 1080 }) {
   const element = useRef<HTMLSpanElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -25,7 +26,7 @@ export default function GooglePlaceThumb({ itemId }: { itemId: string }) {
   return <span ref={element} className="absolute inset-0 z-[1]" style={{ pointerEvents: 'none' }}>
     {url && !failed && <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img data-place-photo src={sizedPhoto(url, 256)} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+      <img data-place-photo src={sizedPhoto(url, size)} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />
     </>}
   </span>
 }

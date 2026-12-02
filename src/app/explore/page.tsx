@@ -22,6 +22,8 @@ import ExploreTripFilters from '@/components/ExploreTripFilters'
 import NearbyDayTrips from '@/components/NearbyDayTrips'
 import { parseExploreFilters, exploreFilterWhere } from '@/lib/exploreFilters'
 import { Suspense } from 'react'
+import ExplorePlaces from '@/components/ExplorePlaces'
+import { explorePlaces, EXPLORE_PLACE_TYPES, type ExploreSort } from '@/lib/explorePlaces'
 
 // ── Trip type meta (kept for ?type= URLs) ─────────────────────────────────────
 const TRIP_TYPE_META: Record<string, { label: string; emoji: string; desc: string }> = {
@@ -266,7 +268,7 @@ async function peopleNamed(q: string, userId: string | null) {
     .sort((a, b) => Number(b.following) - Number(a.following) || b.trips - a.trips).slice(0, 6)
 }
 
-type ExploreParams = { country?: string; city?: string; type?: string; q?: string; view?: string; tag?: string; tags?: string; types?: string; region?: string; location?: string }
+type ExploreParams = { country?: string; city?: string; type?: string; q?: string; view?: string; tag?: string; tags?: string; types?: string; region?: string; location?: string; tab?: string; kind?: string; sort?: string }
 
 export default async function ExplorePage({
   searchParams,
@@ -304,28 +306,25 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
       }
     }
 
-    console.log('[search] query:', q)
-    console.log('[search] locationTerms:', parsed.locationTerms.join(' | '))
-    console.log('[search] tags:', parsed.tags.join(' | '))
-    console.log('[search] audience:', parsed.audience, 'budget:', parsed.maxBudget)
-
-    const allDests = await prisma.destination.findMany({
-      where: { itinerary: { visibility: { not: 'draft' } } },
-      select: { name: true, country: true },
-    })
-    console.log('[search] all destinations:', allDests.map(d => `"${d.name}" / "${d.country}"`).join(' | '))
-
+    // Places: what travelers stayed at, ate at and did in the place searched (see lib/explorePlaces).
+    const placesPromise = explorePlaces(parsed.locationTerms, userId)
     let { itineraries, bucketSet } = await fetchItineraries(where, userId)
     // A place search that finds nothing with the extra filters the AI read into it (vibes, who it's for, budget)
     // falls back to just the place, so "california" still finds every California trip.
     if (!itineraries.length && where.destinations && (where.tags || where.audience || where.budget || where.postType)) {
       ({ itineraries, bucketSet } = await fetchItineraries({ destinations: where.destinations }, userId))
     }
-    console.log('[search] result count:', itineraries.length)
-    for (const it of itineraries) {
-      console.log('[search] match:', it.title, '|', it.destinations.map(d => `${d.name} / ${d.country}`).join(', '))
-    }
 
+    const places = await placesPromise
+    const tab = places.length && params.tab !== 'itineraries' ? 'places' : 'itineraries'
+    const kind = EXPLORE_PLACE_TYPES.find(type => type === params.kind) ?? null
+    const sort: ExploreSort = params.sort === 'travelers' || params.sort === 'rating' ? params.sort : 'recommended'
+    // This search's address with some settings changed (null removes one).
+    const href = (change: Record<string, string | null>) => {
+      const next = new URLSearchParams(Object.entries({ q, tab: params.tab, kind: params.kind, sort: params.sort }).filter((entry): entry is [string, string] => !!entry[1]))
+      for (const [key, value] of Object.entries(change)) { if (value) next.set(key, value); else next.delete(key) }
+      return `/explore?${next}`
+    }
     return (
       <div className="max-w-xl mx-auto px-5 py-6 sm:px-8">
         <ExploreSearchBar />
@@ -341,11 +340,19 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
             </Link>
           </li>)}</ul>
         </section>}
-        <SearchFiltersDisplay parsed={parsed} />
-        <p className="text-sm text-brown mb-4">
-          {itineraries.length} result{itineraries.length !== 1 ? 's' : ''} for &ldquo;{q}&rdquo;
-        </p>
-        <ItineraryList itineraries={itineraries} bucketSet={bucketSet} userId={userId} />
+        {/* Places (hotels, restaurants, activities travelers went to) and Itineraries (trips), when the search names a
+            place; otherwise just the trips. The tab, kind and sort live in the address. */}
+        {places.length > 0 && <nav aria-label="Search results" className="tabs mb-4">
+          <Link href={href({ tab: null, kind: null, sort: null })} aria-current={tab === 'places' ? 'page' : undefined} className="tab">Places</Link>
+          <Link href={href({ tab: 'itineraries', kind: null, sort: null })} aria-current={tab === 'itineraries' ? 'page' : undefined} className="tab">Itineraries</Link>
+        </nav>}
+        {tab === 'places' ? <ExplorePlaces places={places} kind={kind} sort={sort} href={href} signedIn={!!userId} /> : <>
+          <SearchFiltersDisplay parsed={parsed} />
+          <p className="text-sm text-brown mb-4">
+            {itineraries.length} result{itineraries.length !== 1 ? 's' : ''} for &ldquo;{q}&rdquo;
+          </p>
+          <ItineraryList itineraries={itineraries} bucketSet={bucketSet} userId={userId} />
+        </>}
       </div>
     )
   }
