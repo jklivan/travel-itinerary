@@ -15,7 +15,9 @@ export type ExplorePlace = {
   itemId: string
   name: string
   type: ExplorePlaceType
+  // Where it is: its town ("Hanoi", or "Windham, NY" in the US) and, outside the US, its country.
   area: string
+  country: string
   photo: string | null
   travelers: number
   mustGo: number
@@ -34,8 +36,7 @@ function areaOf(destination: { name: string; country: string | null }) {
   const country = destination.country?.trim() ?? ''
   const parts = destination.name.split(',').map(part => part.trim()).filter(Boolean)
   while (parts.length > 1 && (US.test(parts.at(-1)!) || (country && parts.at(-1)!.toLowerCase() === country.toLowerCase()))) parts.pop()
-  const town = parts.slice(-2).join(', ')
-  return country && !US.test(country) ? `${town}, ${country}` : town
+  return { area: parts.slice(-2).join(', '), country: country && !US.test(country) ? country : '' }
 }
 
 export async function explorePlaces(locationTerms: string[], viewerId: string | null, itineraryIds: string[] = []): Promise<ExplorePlace[]> {
@@ -81,7 +82,7 @@ export async function explorePlaces(locationTerms: string[], viewerId: string | 
     const best = [...group.rows].sort((a, b) => score(b) - score(a))[0]
     const photo = group.rows.map(row => row.photoUrl ?? row.photoUrls[0] ?? null).find(Boolean) ?? null
     return {
-      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, area: areaOf(best.destination), photo,
+      key, itemId: best.id, name: best.name.trim(), type: best.type as ExplorePlaceType, ...areaOf(best.destination), photo,
       travelers: users.length, mustGo: users.filter(user => user.must).length,
       rating: ratings.length ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : null,
       note: best.notes?.trim() ? best.notes.trim().replace(/\s+/g, ' ').slice(0, 220) : null,

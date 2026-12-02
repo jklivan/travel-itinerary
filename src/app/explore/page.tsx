@@ -347,7 +347,7 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
           <Link href={href({ tab: null, kind: null, sort: null })} aria-current={tab === 'places' ? 'page' : undefined} className="tab">Places</Link>
           <Link href={href({ tab: 'itineraries', kind: null, sort: null })} aria-current={tab === 'itineraries' ? 'page' : undefined} className="tab">Itineraries</Link>
         </nav>}
-        {tab === 'places' ? <ExplorePlaces places={places} kind={kind} sort={sort} href={href} signedIn={!!userId} /> : <>
+        {tab === 'places' ? <ExplorePlaces places={places} searched={parsed.locationTerms} kind={kind} sort={sort} href={href} signedIn={!!userId} /> : <>
           <SearchFiltersDisplay parsed={parsed} />
           <p className="text-sm text-brown mb-4">
             {itineraries.length} result{itineraries.length !== 1 ? 's' : ''} for &ldquo;{q}&rdquo;

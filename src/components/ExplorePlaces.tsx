@@ -20,9 +20,14 @@ export const KINDS: Record<ExplorePlaceType, { label: string; chip: string; eyeb
 const TOP = 3
 const MAX_LIST = 60
 
-export default function ExplorePlaces({ places, kind, sort, href, signedIn }: { places: ExplorePlace[]; kind: ExplorePlaceType | null; sort: ExploreSort; href: (change: Record<string, string | null>) => string; signedIn: boolean }) {
-  // Places from more than one destination (a broad search: Adventure, USA, Skiing) say where each one is (#236).
-  const showArea = new Set(places.map(place => place.area.split(',')[0].trim().toLowerCase())).size > 1
+export default function ExplorePlaces({ places, searched, kind, sort, href, signedIn }: { places: ExplorePlace[]; searched: string[]; kind: ExplorePlaceType | null; sort: ExploreSort; href: (change: Record<string, string | null>) => string; signedIn: boolean }) {
+  // Where each place is (#236): nothing on a search for one town (Paris: they're all there); the town on a search for a
+  // country or state (Italy, USA, California); the town and country when the search names no place (Skiing, Adventure)
+  // or its places span several countries.
+  const terms = searched.map(term => term.trim().toLowerCase()).filter(Boolean)
+  const inSearchedTown = (place: ExplorePlace) => terms.some(term => place.area.toLowerCase().includes(term))
+  const showArea: AreaShown = terms.length && places.every(inSearchedTown) ? 'none'
+    : terms.length && new Set(places.map(place => place.country)).size <= 1 ? 'town' : 'town-country'
   const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
     <div className="mb-5 flex flex-wrap gap-2">
@@ -50,7 +55,10 @@ export default function ExplorePlaces({ places, kind, sort, href, signedIn }: { 
   </>
 }
 
-function PlaceCard({ place, showArea, signedIn, back }: { place: ExplorePlace; showArea: boolean; signedIn: boolean; back: string }) {
+type AreaShown = 'none' | 'town' | 'town-country'
+
+function PlaceCard({ place, showArea, signedIn, back }: { place: ExplorePlace; showArea: AreaShown; signedIn: boolean; back: string }) {
+  const where = showArea === 'none' ? '' : [place.area, showArea === 'town-country' ? place.country : ''].filter(Boolean).join(', ')
   const { eyebrow, Icon } = KINDS[place.type]
   return <article className={`${styles.card} ${styles[place.type]}`}>
     <div className={`${styles.thumbnail} photo-polaroid`}>
@@ -67,7 +75,7 @@ function PlaceCard({ place, showArea, signedIn, back }: { place: ExplorePlace; s
           <p className={styles.eyebrow}>{eyebrow}</p>
           {/* The name opens the place; the whole card is its tap area, under the + button. */}
           <h3 className={styles.placeName}><Link href={`/place/${place.itemId}`} className="after:absolute after:inset-0 after:content-['']">{place.name}</Link></h3>
-          {showArea && place.area && <p className="mt-0.5 truncate text-xs text-muted"><MapPin size={12} className="mr-1 inline align-[-1px]" />{place.area}</p>}
+          {where && <p className="mt-0.5 truncate text-xs text-muted"><MapPin size={12} className="mr-1 inline align-[-1px]" />{where}</p>}
         </div>
         <AddToTripButton round itemId={place.itemId} placeName={place.name} signedIn={signedIn} back={back} />
       </div>
