@@ -135,7 +135,9 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
   useEffect(() => {
     const box = composer.current
     const viewport = window.visualViewport
-    if (!box || !viewport) return
+    // On a trip page the box sits near the top of the page, in its place: pinning it floated it mid-screen over the
+    // trip while typing (Jen, 12/2). Only the chat screen, whose box is at the bottom, pins it above the keyboard.
+    if (!box || !viewport || embedded) return
     let typing = false
     let keyboard = 0
     // The page's height with the keyboard closed, per screen width (portrait and landscape). Only ever grows:
@@ -183,7 +185,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
       viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure); window.removeEventListener('resize', measure)
       for (const listener of listeners) void listener.then(handle => handle.remove()).catch(() => {})
     }
-  }, [onLanding])
+  }, [onLanding, embedded])
   // The message box grows with what's typed (up to its max height), then scrolls.
   useEffect(() => {
     const box = composer.current
