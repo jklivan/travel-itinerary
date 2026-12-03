@@ -51,7 +51,7 @@ export default async function SettingsPage() {
           <span className="min-w-0 flex-1"><span className="block font-[family-name:var(--font-playfair)] text-title">Email trips to Postcard</span><span className="mt-0.5 block truncate text-sm text-muted">{me?.inboxToken ? inboxAddress(me.inboxToken) : 'Get your own address for confirmations'}</span></span><ChevronRight size={18} className="text-link" />
         </Link>
       </div>
-      {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} />}
+      {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} admin={!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()} />}
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">
         <h2 id="learned-heading" className="type-label text-ink">What Postcard knows about you</h2>
         <p className="mt-0.5 text-sm text-brown">Things you’ve told the AI planner about how you travel. It uses them in every chat, so you don’t have to say them again. Health details, like an allergy, are only kept when you ask it to and tap Save (<Link href="/privacy/health-data" className="underline">how we handle health information</Link>).</p>

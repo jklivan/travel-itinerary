@@ -4,6 +4,8 @@ import { randomInt } from 'node:crypto'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
+import { headers } from 'next/headers'
+import { registerWebhook } from '@/lib/sendblue'
 
 // Settings → Text Postcard: a short code to text to Postcard's number, which links the phone it's sent from (lib/textPostcard),
 // and unlinking it again.
@@ -33,4 +35,15 @@ export async function linkedPhone() {
   const userId = (await auth())?.user?.id
   if (!userId) return null
   return (await prisma.user.findUnique({ where: { id: userId }, select: { phone: true } }))?.phone ?? null
+}
+
+// For Josh (ADMIN_EMAIL): point Sendblue's incoming-text webhook at this site (the preview, or the live site once pushed).
+export async function connectTexting() {
+  const session = await auth()
+  if (!session?.user?.email || session.user.email.toLowerCase() !== (process.env.ADMIN_EMAIL ?? '').toLowerCase()) return { error: 'Not allowed.' }
+  const list = await headers()
+  const host = list.get('x-forwarded-host') ?? list.get('host')
+  if (!host) return { error: 'Couldn’t tell this site’s address.' }
+  const result = await registerWebhook(`https://${host}/api/sendblue`)
+  return result === 'failed' ? { error: 'Sendblue said no. Check the API key and secret in Vercel.' } : { result, host }
 }

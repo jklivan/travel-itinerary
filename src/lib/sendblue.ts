@@ -1,32 +1,47 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 
 // Texting through Sendblue (iMessage, falling back to RCS and SMS): Postcard's number, sending a text or the typing
 // dots, and checking that a webhook call really came from Sendblue. Returns false (and logs why) when it can't send.
 const API = 'https://api.sendblue.com/api'
 export const POSTCARD_NUMBER = process.env.SENDBLUE_NUMBER ?? '+16173011689'
 
-async function call(path: string, body: Record<string, unknown>) {
+async function call(path: string, body: Record<string, unknown>, method = 'POST') {
   const key = process.env.SENDBLUE_API_KEY, secret = process.env.SENDBLUE_API_SECRET
   if (!key || !secret) { console.warn('[sendblue] SENDBLUE_API_KEY or SENDBLUE_API_SECRET is not set'); return false }
   try {
     const response = await fetch(`${API}/${path}`, {
-      method: 'POST',
+      method,
       headers: { 'sb-api-key-id': key, 'sb-api-secret-key': secret, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from_number: POSTCARD_NUMBER, ...body }),
+      ...(method === 'GET' ? {} : { body: JSON.stringify(path.startsWith('account/') ? body : { from_number: POSTCARD_NUMBER, ...body }) }),
       signal: AbortSignal.timeout(15_000),
     })
     if (!response.ok) { console.error('[sendblue] error', path, response.status, (await response.text()).slice(0, 300)); return false }
-    return true
+    return method === 'GET' ? await response.json().catch(() => null) as unknown : true
   } catch (error) { console.error('[sendblue] failed', path, error instanceof Error ? error.message : error); return false }
 }
 
-export const sendText = (number: string, content: string) => call('send-message', { number, content: content.slice(0, 3000) })
-export const sendTyping = (number: string) => call('send-typing-indicator', { number })
+export const sendText = (number: string, content: string) => call('send-message', { number, content: content.slice(0, 3000) }).then(Boolean)
+export const sendTyping = (number: string) => call('send-typing-indicator', { number }).then(Boolean)
 
-// The webhook's secret (set on the webhook in Sendblue's dashboard, and as SENDBLUE_WEBHOOK_SECRET here) comes back in a
-// request header. Sendblue's docs don't name the header, so any header carrying exactly the secret counts.
+// The secret Sendblue sends with each webhook call: SENDBLUE_WEBHOOK_SECRET if set, else one made from the API secret
+// (so there's nothing more to set up). It's given to Sendblue when the webhook is registered (registerWebhook).
+function webhookSecret() {
+  if (process.env.SENDBLUE_WEBHOOK_SECRET) return process.env.SENDBLUE_WEBHOOK_SECRET
+  const apiSecret = process.env.SENDBLUE_API_SECRET
+  return apiSecret ? createHmac('sha256', apiSecret).update('postcard-webhook').digest('hex') : ''
+}
+
+// Points Sendblue's "receive" webhook (texts to Postcard's number) at this site, unless it already is.
+export async function registerWebhook(url: string) {
+  const current = JSON.stringify(await call('account/webhooks', {}, 'GET') ?? '')
+  if (current.includes(url)) return 'already'
+  return await call('account/webhooks', { webhooks: [{ url, secret: webhookSecret() }], type: 'receive' }) ? 'added' : 'failed'
+}
+
+// The webhook's secret comes back in a request header. Sendblue's docs don't name the header, so any header carrying
+// exactly the secret counts.
 export function fromSendblue(headers: Headers) {
-  const secret = process.env.SENDBLUE_WEBHOOK_SECRET
+  const secret = webhookSecret()
   if (!secret || secret.length < 16) return false
   const expected = Buffer.from(secret)
   for (const [, value] of headers) {
