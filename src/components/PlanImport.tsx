@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { readFileForUpload, fetchExtraction, isImageFile } from '@/lib/importFiles'
@@ -12,7 +12,8 @@ import { dateProblems, datesCovering, dayOnTrip, formatDate, tripDay, whenLabel 
 import EmailItIn from '@/components/EmailItIn'
 
 // trip: the trip's dates, when it has them, for putting each booking on its day and spotting dates outside the trip.
-export default function PlanImport({ tripId, destinations = [], trip = null, onClose, inboxAddress = null }: { tripId: string; inboxAddress?: string | null; destinations?: { name: string; country: string | null }[]; trip?: { start: string; end: string } | null; onClose: () => void }) {
+// initialFiles: dropped on the page or attached in the AI chat (lib/pendingImport); read straight away.
+export default function PlanImport({ tripId, destinations = [], trip = null, onClose, inboxAddress = null, initialFiles }: { tripId: string; inboxAddress?: string | null; initialFiles?: File[]; destinations?: { name: string; country: string | null }[]; trip?: { start: string; end: string } | null; onClose: () => void }) {
   const router = useRouter()
   const [text, setText] = useState('')
   // Every imported place goes under this destination (the trip's, to start). Each card then shows the
@@ -20,7 +21,7 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
   const [destination, setDestination] = useState<{ name: string; country: string | null } | null>(destinations[0] ?? null)
   const [typedDestination, setTypedDestination] = useState(destinations[0]?.name ?? '')
   // Several documents can be read at once (booking confirmations, reservation emails, PDFs…).
-  const [files, setFiles] = useState<File[]>([])
+  const [files, setFiles] = useState<File[]>(initialFiles ?? [])
   const file = files[0] ?? null
   // A trip without dates: offered the earliest to latest date in the documents.
   const [useDates, setUseDates] = useState(true)
@@ -93,6 +94,12 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not read this import. Please try again.') }
     finally { busy.current = false; setStage(''); controller.current = null }
   }
+  // Files handed over (dropped or attached): read them without another tap, once, when it opens with them.
+  const readHanded = useEffectEvent(() => { if (initialFiles?.length) void read() })
+  useEffect(() => {
+    const timer = setTimeout(readHanded, 0)
+    return () => clearTimeout(timer)
+  }, [])
   // Dates found in the documents. A trip without dates is offered the earliest to the latest of them.
   // A dated trip is offered a stretch to take in bookings just outside it (an overnight flight the day before).
   const suggested = datesCovering(places, trip)

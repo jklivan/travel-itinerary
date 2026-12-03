@@ -8,6 +8,7 @@ import RatingStars from '@/components/RatingStars'
 import { destinationRanges, stayOn, totalDays, type DayRange } from '@/lib/tripStays'
 
 import Link from 'next/link'
+import { IMPORT_FILES_EVENT, carriesFiles, clearHeldFiles, heldFiles, importable, type ImportFilesDetail } from '@/lib/pendingImport'
 import styles from '../../itinerary/[id]/places.module.css'
 import planningStyles from './Planner.module.css'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
@@ -133,7 +134,11 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // The destination heading whose Edit panel is open.
   const [editingDestination, setEditingDestination] = useState<string | null>(null)
   const [adding, setAdding] = useState<{ at: string; destination?: string; destinationId?: string; day?: number } | null>(null)
-  const [importing, setImporting] = useState(initialImport)
+  // Files for the importer: dropped on the page, attached in the trip's AI chat, or handed over from the chat on another
+  // page (lib/pendingImport). It opens with them and reads them straight away.
+  const [importFiles, setImportFiles] = useState<{ files: File[]; key: number } | null>(() => { const files = heldFiles(); return files?.length ? { files, key: Date.now() } : null })
+  const [importing, setImporting] = useState(initialImport || !!importFiles)
+  useEffect(() => { if (importFiles) clearHeldFiles() }, [importFiles])
   const [publishing, setPublishing] = useState(false)
   const [publishFormat, setPublishFormat] = useState<'guide' | 'day-trip' | 'itinerary' | null>(initialPost && trip.destinations.some(d => d.items.length) ? postFormatOf(trip) : null)
   // Prefilled from an earlier Continue, so going back to make changes keeps these choices.
@@ -164,6 +169,18 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // so the planner can offer to merge them. Each group keeps its shortest name.
   // Adding the whole trip's photos: a small link beside Edit opens the sorter at the top.
   const [sortingPhotos, setSortingPhotos] = useState(false)
+  // Files from the trip's AI chat (lib/pendingImport) open the importer, like a drop.
+  useEffect(() => {
+    function take(event: Event) {
+      const detail = (event as CustomEvent<ImportFilesDetail>).detail
+      if (!detail?.files.length) return
+      detail.handled = true
+      setAdding(null); setSortingPhotos(false); setImportFiles({ files: detail.files, key: Date.now() }); setImporting(true)
+      setTimeout(() => document.getElementById('plan-import-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+    }
+    window.addEventListener(IMPORT_FILES_EVENT, take)
+    return () => window.removeEventListener(IMPORT_FILES_EVENT, take)
+  }, [])
   // An empty plan, with nothing open yet: point at Import.
   const nudgeImport = !places.length && !importing && !adding && !sortingPhotos
   // The circles stay pinned while you scroll, but what they open sits under them at the top of the page. Scrolled
@@ -268,7 +285,9 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // Where the iPhone photo picker opens: the trip's dates, else the dates of its bookings (a dated flight or hotel).
   const bookedDates = places.flatMap(place => [place.date, place.endDate].filter((date): date is string => !!date)).sort()
   const photoDates = trip.start && trip.end ? { start: trip.start, end: trip.end } : bookedDates.length ? { start: bookedDates[0], end: bookedDates[bookedDates.length - 1] } : null
-  return <DayNames.Provider value={dayName}><GroupTrip.Provider value={!!trip.people?.some(person => person.status === 'joined')}><TripDates.Provider value={photoDates}><div className="mx-auto max-w-2xl px-4 pb-6 pt-2 text-ink">
+  return <DayNames.Provider value={dayName}><GroupTrip.Provider value={!!trip.people?.some(person => person.status === 'joined')}><TripDates.Provider value={photoDates}><div className="mx-auto max-w-2xl px-4 pb-6 pt-2 text-ink"
+    onDragOver={event => { if (carriesFiles(event)) event.preventDefault() }}
+    onDrop={event => { const files = importable(event.dataTransfer.files); if (!files.length) return; event.preventDefault(); setAdding(null); setSortingPhotos(false); setImportFiles({ files, key: Date.now() }); setImporting(true) }}>
     <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-link"><LockKeyhole size={14} />{trip.visibility === 'draft' ? ((trip.people?.filter(person => person.status !== 'invited').length ?? 0) > 1 ? `Private plan · ${trip.people!.filter(person => person.status !== 'invited').length} of you` : 'Private plan · Only you') : 'Shared trip'}
       {/* A posted trip opens as posted; Done editing goes back there. */}
       {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto text-sm font-semibold normal-case tracking-normal text-link underline underline-offset-2">Done editing</Link>}</div>
@@ -305,7 +324,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     {addForm('top')}
     {/* Photos can be added before places: they wait on the trip until they're tapped into places. */}
     {sortingPhotos && <PhotoSorter tripId={trip.id} places={places} initialPile={photoPile} startOpen onClose={() => setSortingPhotos(false)} />}
-    {importing && <div id="plan-import-panel"><PlanImport tripId={trip.id} inboxAddress={inboxAddress} trip={trip.start && trip.end ? { start: trip.start, end: trip.end } : null} destinations={destinations.filter(d => d.name !== 'Destination to decide').map(d => ({ name: d.name, country: d.country }))} onClose={() => setImporting(false)} /></div>}
+    {importing && <div id="plan-import-panel"><PlanImport key={importFiles?.key ?? 'import'} initialFiles={importFiles?.files} tripId={trip.id} inboxAddress={inboxAddress} trip={trip.start && trip.end ? { start: trip.start, end: trip.end } : null} destinations={destinations.filter(d => d.name !== 'Destination to decide').map(d => ({ name: d.name, country: d.country }))} onClose={() => { setImporting(false); setImportFiles(null) }} /></div>}
     </div>
     <div role="tablist" aria-label="Trip view" className="tabs mb-4 mt-1">{(['places', 'itinerary', 'map'] as const).map(value => <button key={value} role="tab" id={`${value}-tab`} aria-controls="trip-panel" aria-selected={tab === value} onClick={() => { setTab(value); if (value === 'map') setMapOpened(true) }} className="tab">{value === 'places' ? 'Places' : value === 'map' ? 'Map' : 'Itinerary'}</button>)}</div>
     <section role="tabpanel" id="trip-panel" aria-labelledby={`${tab}-tab`}>

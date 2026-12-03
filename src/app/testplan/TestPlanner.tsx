@@ -7,7 +7,8 @@ import RememberConsent from './RememberConsent'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
 import { useRouter } from 'next/navigation'
-import { ArrowUp, ArrowUpRight, CalendarDays, Camera, Check, ChevronRight, EyeOff, History, Hotel, Map as MapIcon, Maximize2, Minimize2, Plane, Plus, Sparkles, Users, Utensils, MapPin, SquarePen, X } from 'lucide-react'
+import { carriesFiles, holdFiles, importable, offerFiles } from '@/lib/pendingImport'
+import { ArrowUp, ArrowUpRight, CalendarDays, Camera, Check, ChevronRight, EyeOff, History, Hotel, Map as MapIcon, Maximize2, Minimize2, Paperclip, Plane, Plus, Sparkles, Users, Utensils, MapPin, SquarePen, X } from 'lucide-react'
 import styles from '../itinerary/[id]/places.module.css'
 import planningStyles from '../plan/[id]/Planner.module.css'
 import detailStyles from '@/components/PlaceDetailsCard.module.css'
@@ -464,8 +465,22 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
           {notice && <p role="status" className="flex items-start gap-1.5 text-sm text-ink"><Check size={16} className="mt-0.5 shrink-0 text-link" /><span>Added {notice.count} {notice.count === 1 ? 'place' : 'places'} to {embedded ? 'this trip' : <Link href={notice.href} className="font-semibold text-link underline underline-offset-2">{notice.title}</Link>}{notice.days === 'placing' ? <>. <span className="text-shimmer">Putting them on days…</span></> : notice.days === 'placed' ? ' and put them on days.' : '.'}</span></p>}
           {thinking && <p role="status" className="text-shimmer text-sm">{status || (streaming.length > openerLength ? 'Finding the places…' : 'Planning in progress…')}</p>}
   </>
+  // A PDF, document or screenshot attached (paperclip) or dropped on the chat goes to the trip's importer: on the trip's
+  // page it opens there; otherwise it's handed over to the trip's page, or to New trip's import when the chat has no trip.
+  function attach(list: FileList | File[] | null | undefined) {
+    const files = importable(list)
+    if (!files.length || offerFiles(files)) return
+    holdFiles(files)
+    router.push(tripId.current ? `/plan/${tripId.current}` : '/plan?import=1')
+  }
+  const dropFiles = {
+    onDragOver: (event: React.DragEvent) => { if (carriesFiles(event)) event.preventDefault() },
+    onDrop: (event: React.DragEvent) => { if (!carriesFiles(event)) return; event.preventDefault(); event.stopPropagation(); attach(event.dataTransfer.files) },
+  }
   const composerForm = (sticky: boolean) => (
         <form ref={form} style={pinnedTop === null ? undefined : { position: 'fixed', top: pinnedTop, left: 12, right: 12, bottom: 'auto', zIndex: 60 }} className={`${sticky ? 'sticky bottom-[calc(var(--app-bottom-clearance)-1.5rem)] pb-[calc(0.75rem+1.5rem)] lg:static lg:pb-3' : ''} z-10 flex items-end gap-2 border-t border-line-soft bg-card p-3 ${pinnedTop === null ? 'rounded-b-2xl' : 'rounded-2xl border shadow-pop'}`} onSubmit={event => { event.preventDefault(); void send(draft) }}>
+          <label className="btn btn-outline btn-icon shrink-0 cursor-pointer" title="Add a PDF, document or screenshot"><span className="sr-only">Add a PDF, document or screenshot to the trip</span><Paperclip size={18} />
+            <input key={draft ? 'a' : 'b'} type="file" multiple hidden accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.html,.htm,image/jpeg,image/png,image/gif,image/webp" onChange={event => attach(event.target.files)} /></label>
           <textarea ref={composer} autoFocus={!!initialDraft} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft) } }} rows={1} maxLength={4000} placeholder={tripChat ? 'Ask about this trip…' : 'Ask about a place or a trip…'} aria-label="Message Postcard" className="field max-h-40 flex-1 resize-none overflow-y-auto" />
           {/* Pressing Send mustn't take focus from the message box: on a phone that closes the keyboard, the box drops from
               above it to the bottom, and the tap lands where Send used to be (it took two taps to send). */}
@@ -474,7 +489,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
   )
 
   // On the trip page: just the conversation and its message box (the trip itself is the page around it).
-  if (embedded) return <section aria-label="Chat with Postcard" className="flex flex-col text-ink">
+  if (embedded) return <section aria-label="Chat with Postcard" className="flex flex-col text-ink" {...dropFiles}>
     <div ref={scroller} className="max-h-[min(60dvh,560px)] min-h-20 space-y-4 overflow-y-auto p-4" aria-live="polite">
       {turns.length > 0 && <button type="button" disabled={thinking} onClick={startNewChat} className="flex items-center gap-1 text-xs font-semibold text-link underline underline-offset-2"><SquarePen size={12} />Start a new chat</button>}
       {!turns.length && <p className="text-sm text-muted">Ask anything about this trip: plan the days, find a dinner spot near the hotel, or check what&apos;s open.</p>}
@@ -490,7 +505,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
     {error && <p role="alert" className="mx-auto max-w-2xl px-4 pb-6 text-sm text-danger">{error}</p>}
   </>
 
-  return <div className={`mx-auto grid max-w-[1440px] gap-4 px-4 pt-4 text-ink lg:h-[calc(100dvh-4.5rem-var(--app-bottom-clearance))] ${mapView === 'hidden' ? 'lg:grid-cols-[220px_minmax(0,1fr)]' : mapView === 'small' ? 'lg:grid-cols-[220px_minmax(0,1fr)_320px]' : 'lg:grid-cols-[220px_minmax(0,1fr)_minmax(0,1.1fr)]'}`}>
+  return <div {...dropFiles} className={`mx-auto grid max-w-[1440px] gap-4 px-4 pt-4 text-ink lg:h-[calc(100dvh-4.5rem-var(--app-bottom-clearance))] ${mapView === 'hidden' ? 'lg:grid-cols-[220px_minmax(0,1fr)]' : mapView === 'small' ? 'lg:grid-cols-[220px_minmax(0,1fr)_320px]' : 'lg:grid-cols-[220px_minmax(0,1fr)_minmax(0,1.1fr)]'}`}>
     {/* Desktop: past conversations down the left. */}
     <aside aria-label="Past chats" className="panel hidden min-h-0 flex-col overflow-hidden lg:flex">
       <p className="flex items-center gap-2 border-b border-line-soft px-4 py-3 text-xs font-semibold uppercase tracking-wide text-link"><History size={14} />{tripChat ? 'This trip’s chats' : 'Past chats'}</p>

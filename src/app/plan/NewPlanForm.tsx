@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Compass, CalendarDays, ChevronDown, Plus, Upload, X } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -13,6 +13,7 @@ import { readFileForUpload, fetchExtraction, isImageFile } from '@/lib/importFil
 import { importedPlaces } from '@/lib/planImport'
 import { markAiAgentTipSeen } from '@/components/AiAgentTip'
 import EmailItIn from '@/components/EmailItIn'
+import { clearHeldFiles, heldFiles } from '@/lib/pendingImport'
 
 export const inputClass = 'field mt-1.5'
 // The shared dark button (see .btn in globals.css).
@@ -48,7 +49,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
   const importOpen = searchParams.get('import') === '1' || (initialImport && !searchParams.has('import'))
   const [notes, setNotes] = useState('')
   // Several files can come at once; several screenshots are read together as one itinerary (#229).
-  const [files, setFiles] = useState<File[]>([])
+  // Or handed over from the AI chat (attached or dropped there: lib/pendingImport).
+  const [files, setFiles] = useState<File[]>(() => heldFiles() ?? [])
+  useEffect(() => clearHeldFiles(), [])
   const file = files[0] ?? null
   const [stage, setStage] = useState('')
   const importId = useRef('')
