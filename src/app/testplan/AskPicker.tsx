@@ -18,7 +18,8 @@ const longDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateStr
 const list = (items: (string | number)[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : String(items[0] ?? '')
 
 // Under the planner's latest question: tap an answer instead of typing it. The answer is sent as a message.
-export default function AskPicker({ ask, usual = null, disabled, waiting = false, onAnswer: send }: { ask: Ask; usual?: UsualTravelers | null; disabled: boolean; waiting?: boolean; onAnswer: (text: string) => void }) {
+// days: the trip's length the chat already has ("5 days somewhere warm"), so When doesn't ask it again.
+export default function AskPicker({ ask, usual = null, days: knownDays = null, disabled, waiting = false, onAnswer: send }: { ask: Ask; usual?: UsualTravelers | null; days?: number | null; disabled: boolean; waiting?: boolean; onAnswer: (text: string) => void }) {
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   // Answered while the reply is still finishing: it's sent as soon as it's done.
   const [answered, setAnswered] = useState('')
@@ -32,7 +33,7 @@ export default function AskPicker({ ask, usual = null, disabled, waiting = false
   const [when, setWhen] = useState<'dates' | 'month' | 'unsure' | ''>('')
   const months = useState(() => Array.from({ length: 13 }, (_, index) => { const date = new Date(); date.setUTCDate(1); date.setUTCMonth(date.getUTCMonth() + index); return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }))[0]
   const [month, setMonth] = useState(''), [part, setPart] = useState('')
-  const [days, setDays] = useState('')
+  const [days, setDays] = useState(knownDays ? String(knownDays) : '')
   // Who's going starts as last time's group (children a year older each year), so it's usually just Continue.
   const [adults, setAdults] = useState(usual?.adults ?? 2)
   const [children, setChildren] = useState<number[]>(usual?.childAges ?? [])
@@ -83,7 +84,7 @@ export default function AskPicker({ ask, usual = null, disabled, waiting = false
         <label className="text-xs text-muted">Part of the month<select value={part} onChange={event => setPart(event.target.value)} className="field mt-1 w-32"><option value="">Any time</option><option>Early</option><option>Mid</option><option>Late</option></select></label>
         <label className="text-xs text-muted">Month<select value={month} onChange={event => setMonth(event.target.value)} className="field mt-1 w-44"><option value="">Choose…</option>{months.map(value => <option key={value}>{value}</option>)}</select></label>
       </div>}
-      {(when === 'month' || when === 'unsure') && <label className="block text-xs text-muted">How many days? <span className="font-normal">(leave empty and Postcard suggests the ideal length)</span>
+      {(when === 'month' || when === 'unsure') && !knownDays && <label className="block text-xs text-muted">How many days? <span className="font-normal">(leave empty and Postcard suggests the ideal length)</span>
         <input type="number" inputMode="numeric" min={1} max={60} value={days} onChange={event => setDays(event.target.value)} placeholder="Not sure" className="field mt-1 w-28" /></label>}
     </div>}
     {wantsGuests && <div className="space-y-3">

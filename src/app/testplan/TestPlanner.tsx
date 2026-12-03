@@ -433,7 +433,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
               {/* The latest question's answers to tap (choices, dates, who's going) instead of typing. */}
               {/* A health detail they asked it to remember: kept only if they tap Save (Washington's health data law). */}
               {turn.sensitive?.length && index === shownTurns.length - 1 ? <RememberConsent items={turn.sensitive} /> : null}
-              {turn.ask && index === shownTurns.length - 1 && <AskPicker key={index} ask={turn.ask} usual={usualTravelers} disabled={false} waiting={thinking} onAnswer={text => { if (answering.current) queued.current = text; else void send(text) }} />}
+              {turn.ask && index === shownTurns.length - 1 && <AskPicker key={index} ask={turn.ask} usual={usualTravelers} days={[...shownTurns.slice(0, index + 1)].reverse().find((earlier): earlier is Extract<Turn, { role: 'assistant' }> => earlier.role === 'assistant' && !!earlier.tripDays)?.tripDays ?? null} disabled={false} waiting={thinking} onAnswer={text => { if (answering.current) queued.current = text; else void send(text) }} />}
               {/* Each option folds up to its name, places and counts; tap to see its cards. A single plan starts open (and
                   stays as you left it while its cards arrive: it used to fold shut at the fifth card and jump the page). */}
               {groupByOption(turn.recommendations).map(([option, recs], _i, options) => <details key={option} open={options.length === 1} onToggle={event => { const open = event.currentTarget.open; setFocus(current => open ? option : current === option ? null : current) }} className="group rounded-xl border-l-4 bg-cream py-3 pl-3 pr-2" style={{ borderColor: colorOf(recs[0]) }}>
