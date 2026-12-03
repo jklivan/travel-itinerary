@@ -4,6 +4,7 @@ import { weatherTool, localEventsTool, hotelPrices } from './tools/conditions'
 import { toursTool, tourDetailsTool } from './tools/tours'
 import { listTrips, getTrip, addPlaces } from './tools/trips'
 import { setReminder, listReminders, cancelReminder } from './tools/reminders'
+import { readChat } from './tools/chats'
 import { fail, type PlannerTool, type ToolContext, type ToolResult } from './types'
 
 // Every tool the trip planner agent can use, in one place. The chat route picks which to offer (all read-only ones
@@ -12,7 +13,7 @@ export const PLANNER_TOOLS: PlannerTool[] = [
   friendsPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool,
   hotelPrices, toursTool, tourDetailsTool, weatherTool, localEventsTool,
   listTrips, getTrip, addPlaces,
-  setReminder, listReminders, cancelReminder,
+  setReminder, listReminders, cancelReminder, readChat,
 ]
 const byName = new Map(PLANNER_TOOLS.map(tool => [tool.name, tool]))
 

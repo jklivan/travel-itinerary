@@ -21,11 +21,11 @@ const client = new Anthropic()
 
 // The planner's lookups in the chat (lib/planner). Friends' places and the traveler's own trips are already in the
 // travel data.
-const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder']
+const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
 const STATUS: Record<string, string> = {
   search_places: 'Searching for places…', place_details: 'Checking place details…', opening_hours: 'Checking opening hours…',
   travel_time: 'Working out travel times…', weather: 'Checking the weather…', hotel_prices: 'Checking live hotel prices…',
-  local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…', set_reminder: 'Setting your reminder…', list_reminders: 'Checking your reminders…', cancel_reminder: 'Cancelling the reminder…',
+  local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…', read_chat: 'Reading your earlier chat…', set_reminder: 'Setting your reminder…', list_reminders: 'Checking your reminders…', cancel_reminder: 'Cancelling the reminder…',
 }
 // Limits for one answer: rounds of lookups, lookups in all, and time spent on them. Past any of them, it answers
 // with what it found.
@@ -182,13 +182,13 @@ export async function POST(request: Request) {
   const preferencesBlock = preferences ? `\n<traveler_preferences>\n${describePreferences(preferences)}\n</traveler_preferences>` : ''
   // What the traveler's other conversations about this trip settled: each one's latest notes (or, for chats from
   // before notes existed, its summary), newest first.
-  const otherChats = trip ? await prisma.planChat.findMany({ where: { userId, tripId, ...(chat ? { id: { not: chat.id } } : {}) }, orderBy: { updatedAt: 'desc' }, take: 8, select: { updatedAt: true, turns: true } }) : []
+  const otherChats = trip ? await prisma.planChat.findMany({ where: { userId, tripId, ...(chat ? { id: { not: chat.id } } : {}) }, orderBy: { updatedAt: 'desc' }, take: 8, select: { id: true, updatedAt: true, turns: true } }) : []
   const earlier = otherChats.flatMap(other => {
     const last = (other.turns as unknown as { role: string; title?: string; summary?: string; notes?: string }[]).findLast(turn => turn.role === 'assistant')
     const memory = (last?.notes || last?.summary || '').trim()
-    return memory ? [`- ${other.updatedAt.toISOString().slice(0, 10)}${last?.title ? ` "${last.title}"` : ''}: ${memory}`] : []
+    return memory ? [`- [${other.id}] ${other.updatedAt.toISOString().slice(0, 10)}${last?.title ? ` "${last.title}"` : ''}: ${memory}`] : []
   })
-  const earlierBlock = earlier.length ? `\n<earlier_chats_about_this_trip>\n${earlier.join('\n')}\n</earlier_chats_about_this_trip>` : ''
+  const earlierBlock = earlier.length ? `\n<earlier_chats_about_this_trip>\nNotes from each (read one in full with read_chat and its [id]):\n${earlier.join('\n')}\n</earlier_chats_about_this_trip>` : ''
   // Places this chat already found closed (left out of earlier answers), so they're never suggested again.
   const closedBefore = [...new Set(((chat?.turns ?? []) as unknown as { role: string; closed?: string[] }[]).flatMap(turn => turn.role === 'assistant' ? turn.closed ?? [] : []))]
   const closedBlock = closedBefore.length ? `\n<closed_places>\n${closedBefore.map(name => `- ${name}`).join('\n')}\n</closed_places>` : ''
@@ -246,6 +246,8 @@ export async function POST(request: Request) {
       // Asking about rates, prices or availability always gets live hotel prices, even when the router missed it (it
       // left them out for "get me rates for the Four Seasons", and the planner said it couldn't check: #241).
       if (allowed && /\b(rates?|pric(e|es|ing)|cost(s|ing)?|how much|availab(le|ility)|per night|cheaper|deals?)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.hotel_prices) allowed.add(tool)
+      // An earlier chat about this trip can always be read in full.
+      if (allowed && earlier.length) allowed.add('read_chat')
       // Likewise reminders, when they ask for one (or say yes to the offer of one).
       if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
       // The weather it needs is fetched here straight away, rather than costing the planner a round of lookups.
