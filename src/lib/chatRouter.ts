@@ -24,7 +24,7 @@ const GUIDE = `You're the first step of Postcard's AI trip planner. Read the tra
 - places: they want something very specific that's hard to know from memory (a dietary need, "near our hotel", a small town, a particular kind of place), or ask about a specific place's reviews or details.
 - hours: the trip has exact dates and they want a day-by-day plan or a plan for a specific day or time (places close some days).
 - weather: they ask about the weather, or the trip has dates or a month and the plan depends on it (beach, hiking, skiing, outdoor plans).
-- hotel_prices: they ask what hotels cost, about their budget for stays, or for cheaper or better-value places to stay; or they just gave dates or guests the planner asked for in order to check prices.
+- hotel_prices: they ask what hotels cost, for rates, prices or availability at a hotel (named or not, including one already in their trip), to compare hotels' prices, about their budget for stays, or for cheaper or better-value places to stay; or they just gave dates or guests the planner asked for in order to check prices.
 - events: they ask what's on (concerts, sports, shows, festivals) for their dates.
 - tours: they ask about tours, tickets or activities to book.
 - web: a seasonal place or activity that might be closed when they go (mountain lifts, summer-only spots, ski areas off-season), a festival's dates, or something only a place's own website would say.

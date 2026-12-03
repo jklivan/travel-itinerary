@@ -92,11 +92,14 @@ type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendation
 
 // A question for the AI planner, answered by text. The same chat carries on for a few hours, so a reply to its question
 // ("July", "2 kids") continues it.
-async function plan(userId: string, from: string, text: string, origin: string) {
+// About one of their trips (tripId): carries on that trip's latest chat, as the chat on the trip page does.
+async function plan(userId: string, from: string, text: string, origin: string, tripId?: string) {
   const fresh = /^(new|new trip|start over)\b/i.test(text)
-  const recent = fresh ? null : await prisma.planChat.findFirst({ where: { userId, tripId: null, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
+  const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } }) : null
+  const recent = fresh ? null : trip ? await prisma.planChat.findFirst({ where: { userId, tripId: trip.id }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
+    : await prisma.planChat.findFirst({ where: { userId, tripId: null, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
   const message = fresh ? text.replace(/^(new trip|new|start over)[\s:,.-]*/i, '') || text : text
-  const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: recent?.id, message }) })
+  const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: recent?.id, message, ...(trip ? { tripId: trip.id } : {}) }) })
   const done = await actAs(userId, async () => {
     const response = await askPlanner(request)
     if (!response.ok || !response.body) return null
@@ -118,12 +121,12 @@ async function plan(userId: string, from: string, text: string, origin: string) 
     return last
   }).catch(error => { log('planner failed', error instanceof Error ? error.message : error); return null })
   if (done?.type !== 'done') return void sendText(from, (done as { error?: string } | null)?.error ?? 'Postcard couldn’t answer right now. Please try again.')
-  await sendText(from, plannerText(done as PlannerDone, origin))
+  await sendText(from, plannerText(done as PlannerDone, origin, trip?.id))
 }
 
 const KINDS: [string, string][] = [['hotel', 'Stay'], ['food_drink', 'Eat'], ['activity', 'Do']]
 
-function plannerText(done: PlannerDone, origin: string) {
+function plannerText(done: PlannerDone, origin: string, tripId?: string) {
   const reply = done.reply.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+\s*/gm, '').trim()
   const picks = KINDS.map(([type, label]) => {
     const names = [...new Set(done.recommendations.filter(rec => rec.type === type).map(rec => rec.name))]
@@ -134,7 +137,7 @@ function plannerText(done: PlannerDone, origin: string) {
     reply,
     options,
     picks.join('\n'),
-    picks.length ? `Open it in Postcard to add them to a trip: ${origin}/testplan?chat=${done.chatId}` : '',
+    tripId ? `${origin}/plan/${tripId}` : picks.length ? `Reply “add them” to make it a trip, or open it in Postcard: ${origin}/testplan?chat=${done.chatId}` : '',
   ].filter(Boolean).join('\n\n').slice(0, 2900)
 }
 
@@ -147,8 +150,8 @@ const TEXT_TOOLS: Anthropic.Tool[] = [
     .map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool.InputSchema })),
   { name: 'friend_trips', description: 'Trips the person’s friends (people they follow) have posted, newest first, with destinations, dates and a link. Filter by the friend’s name, a destination, or both.',
     input_schema: { type: 'object', properties: { friend: { type: 'string', description: 'Part of the friend’s name, e.g. "Ali".' }, destination: { type: 'string', description: 'Town, region or country.' } } } },
-  { name: 'plan_trip', description: 'Hands the message to Postcard’s AI trip planner, which answers the person by text itself (friends’ picks, new places, questions about who and when). Use it for any request to plan or suggest a trip, ideas for where to stay, eat or go, and for replies to the planner’s own questions (shown below as its last message). After calling it, you’re done.',
-    input_schema: { type: 'object', properties: { message: { type: 'string', description: 'The person’s message, word for word (with "new trip" if they want to start a different trip).' } }, required: ['message'] } },
+  { name: 'plan_trip', description: 'Hands the message to Postcard’s AI trip planner, which answers the person by text itself. It has friends’ picks and live lookups: hotel rates and availability, weather, events, tours and tickets, opening hours, travel times. Use it for any request to plan or suggest a trip, ideas for where to stay, eat or go, prices or availability, and for replies to the planner’s own questions (shown below as its last message). When it’s about one of their trips (rates for its hotel, ideas for it, options they discussed for it), pass that trip’s trip_id from list_trips: the planner then has the trip and its earlier chats. After calling it, you’re done.',
+    input_schema: { type: 'object', properties: { message: { type: 'string', description: 'The person’s message, word for word (with "new trip" if they want to start a different trip).' }, trip_id: { type: 'string', description: 'The trip it’s about, from list_trips, if any.' } }, required: ['message'] } },
   { name: 'make_trip', description: 'Makes a trip from the planner’s latest plan (or adds it to the trip that chat is filling), like Add all in the app, and texts the link. Use it when they say add them, make the trip, looks good, or similar after the planner’s plan. After calling it, you’re done.',
     input_schema: { type: 'object', properties: {} } },
 ]
@@ -159,14 +162,14 @@ async function assist(userId: string, from: string, text: string, origin: string
   const recent = await recentChat(userId)
   const lastTurn = recent ? lastAssistantTurn(recent.turns) : null
   const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
-Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning or suggestions, call plan_trip. When they want the planner's plan made into a trip, call make_trip. To add specific places to one of their private plans, use add_places.${lastTurn ? `\n\nThe planner's last message to them (${Math.round((Date.now() - recent!.updatedAt.getTime()) / 60000)} minutes ago), in case they're replying to it:\n${lastTurn.text.slice(0, 1500)}${lastTurn.recommendations?.length ? `\n(It suggested ${lastTurn.recommendations.length} places, not yet made into a trip${recent!.tripId ? ' beyond the trip that chat fills' : ''}.)` : ''}` : ''}`
+Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add specific places to one of their private plans, use add_places.${lastTurn ? `\n\nThe planner's last message to them (${Math.round((Date.now() - recent!.updatedAt.getTime()) / 60000)} minutes ago), in case they're replying to it:\n${lastTurn.text.slice(0, 1500)}${lastTurn.recommendations?.length ? `\n(It suggested ${lastTurn.recommendations.length} places, not yet made into a trip${recent!.tripId ? ' beyond the trip that chat fills' : ''}.)` : ''}` : ''}`
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
   try {
     for (let round = 0; round < 5; round++) {
       const response = await client.messages.create({ model: ASSISTANT_MODEL, max_tokens: 1200, system, tools: TEXT_TOOLS, messages })
       const calls = response.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use')
       const handOff = calls.find(call => call.name === 'plan_trip' || call.name === 'make_trip')
-      if (handOff?.name === 'plan_trip') return plan(userId, from, String((handOff.input as { message?: unknown }).message || text), origin)
+      if (handOff?.name === 'plan_trip') { const input = handOff.input as { message?: unknown; trip_id?: unknown }; return plan(userId, from, String(input.message || text), origin, typeof input.trip_id === 'string' ? input.trip_id : undefined) }
       if (handOff?.name === 'make_trip') return makeTrip(userId, from, origin)
       if (!calls.length) {
         const reply = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim()

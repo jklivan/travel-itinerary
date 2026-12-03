@@ -242,6 +242,9 @@ export async function POST(request: Request) {
       const lead = route?.opener ? `${route.opener}\n\n` : ''
       if (lead) emit({ type: 'opener', text: lead })
       const allowed = route ? new Set(route.lookups.flatMap(lookup => LOOKUP_TOOLS[lookup])) : null
+      // Asking about rates, prices or availability always gets live hotel prices, even when the router missed it (it
+      // left them out for "get me rates for the Four Seasons", and the planner said it couldn't check: #241).
+      if (allowed && /\b(rates?|pric(e|es|ing)|cost(s|ing)?|how much|availab(le|ility)|per night|cheaper|deals?)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.hotel_prices) allowed.add(tool)
       // The weather it needs is fetched here straight away, rather than costing the planner a round of lookups.
       let weatherNote = ''
       if (route?.weather && allowed?.has('weather')) {
