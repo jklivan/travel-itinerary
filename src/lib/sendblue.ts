@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 // Texting through Sendblue (iMessage, falling back to RCS and SMS): Postcard's number, sending a text or the typing
 // dots, and checking that a webhook call really came from Sendblue. Returns false (and logs why) when it can't send.
 const API = 'https://api.sendblue.com/api'
-export const POSTCARD_NUMBER = process.env.SENDBLUE_NUMBER ?? '+16173011689'
+export const POSTCARD_NUMBER = process.env.SENDBLUE_NUMBER ?? '+14123891214'
 
 async function call(path: string, body: Record<string, unknown>, method = 'POST') {
   const key = process.env.SENDBLUE_API_KEY, secret = process.env.SENDBLUE_API_SECRET
@@ -69,5 +69,5 @@ export function textingAllowed(email: string | null | undefined) {
   return testers.includes(email.toLowerCase())
 }
 
-// (617) 301-1689 for a US number, else as it is.
+// (412) 389-1214 for a US number, else as it is.
 export const displayPhone = (number: string) => /^\+1\d{10}$/.test(number) ? `(${number.slice(2, 5)}) ${number.slice(5, 8)}-${number.slice(8)}` : number
