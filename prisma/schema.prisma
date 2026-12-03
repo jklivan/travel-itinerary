@@ -35,6 +35,7 @@ model User {
   questions         FriendQuestion[]
   questionReplies   FriendQuestionReply[]
   planChats         PlanChat[]
+  reminders         Reminder[]
   placesSharedFrom  DestItem[]            @relation("PlaceSource")
   tripMemberships   TripMember[]          @relation("TripMemberUser")
   tripInvitesSent   TripMember[]          @relation("TripMemberInviter")
@@ -542,4 +543,24 @@ model OAuthToken {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, clientId])
+}
+
+// A reminder the AI planner set when asked ("remind me when Horn & Cantle opens reservations"): sent at sendAt by
+// text if their phone is linked, else as a push notification (lib/reminders, api/cron/reminders).
+model Reminder {
+  id        String    @id @default(cuid())
+  userId    String
+  // The trip it's about, if any (its link goes with the reminder).
+  tripId    String?
+  sendAt    DateTime
+  // When and where it was set for, as the planner gave it, to show back ("Feb 9, 9:00 am Mountain time").
+  localTime String    @db.VarChar(80)
+  message   String    @db.VarChar(1000)
+  link      String?   @db.VarChar(500)
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, sendAt])
+  @@index([userId, sentAt])
 }

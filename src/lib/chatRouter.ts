@@ -6,7 +6,7 @@ const client = new Anthropic()
 // It writes the reply's opening line, shown straight away, and decides which lookups this answer needs, so the
 // planner only looks up what changes the answer and writes from what it knows otherwise. Every place it recommends
 // is still checked on Google before its card shows (closed ones are left out), so answering from memory is safe.
-export const LOOKUPS = ['places', 'hours', 'weather', 'hotel_prices', 'events', 'tours', 'web'] as const
+export const LOOKUPS = ['places', 'hours', 'weather', 'hotel_prices', 'events', 'tours', 'web', 'reminders'] as const
 export type Lookup = typeof LOOKUPS[number]
 export type Route = { opener: string; lookups: Lookup[]; weather: { place: string; start_date: string; end_date: string } | null }
 
@@ -14,6 +14,7 @@ export type Route = { opener: string; lookups: Lookup[]; weather: { place: strin
 export const LOOKUP_TOOLS: Record<Lookup, string[]> = {
   places: ['search_places', 'place_details'], hours: ['opening_hours', 'travel_time'], weather: ['weather'],
   hotel_prices: ['hotel_prices'], events: ['local_events'], tours: ['tours', 'tour_details'], web: ['web_search', 'web_fetch'],
+  reminders: ['set_reminder', 'list_reminders', 'cancel_reminder'],
 }
 
 const GUIDE = `You're the first step of Postcard's AI trip planner. Read the traveler's newest message (with the end of the conversation for context) and return two things, before the main planner writes its answer.
@@ -27,6 +28,7 @@ const GUIDE = `You're the first step of Postcard's AI trip planner. Read the tra
 - hotel_prices: they ask what hotels cost, for rates, prices or availability at a hotel (named or not, including one already in their trip), to compare hotels' prices, about their budget for stays, or for cheaper or better-value places to stay; or they just gave dates or guests the planner asked for in order to check prices.
 - events: they ask what's on (concerts, sports, shows, festivals) for their dates.
 - tours: they ask about tours, tickets or activities to book.
+- reminders: they ask to be reminded or alerted about something (when reservations or bookings open, a deadline), say yes to the planner's offer of a reminder, or ask to see or cancel their reminders.
 - web: a seasonal place or activity that might be closed when they go (mountain lifts, summer-only spots, ski areas off-season), a festival's dates, or something only a place's own website would say.
 
 3. weather: when lookups includes weather and you know where and when (exact dates, or a month: use the 7 days from the 10th of the next such month after today), the town or city and dates; otherwise null.`

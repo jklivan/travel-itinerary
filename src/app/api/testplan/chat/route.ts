@@ -21,11 +21,11 @@ const client = new Anthropic()
 
 // The planner's lookups in the chat (lib/planner). Friends' places and the traveler's own trips are already in the
 // travel data.
-const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details']
+const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder']
 const STATUS: Record<string, string> = {
   search_places: 'Searching for places…', place_details: 'Checking place details…', opening_hours: 'Checking opening hours…',
   travel_time: 'Working out travel times…', weather: 'Checking the weather…', hotel_prices: 'Checking live hotel prices…',
-  local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…',
+  local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…', set_reminder: 'Setting your reminder…', list_reminders: 'Checking your reminders…', cancel_reminder: 'Cancelling the reminder…',
 }
 // Limits for one answer: rounds of lookups, lookups in all, and time spent on them. Past any of them, it answers
 // with what it found.
@@ -73,6 +73,7 @@ How to help:
     - When friends loved a kind of experience somewhere else (a food market tour, a sunset sail, a golf-cart tour, a cooking class), search tours for that kind of experience at the traveler's destination and suggest the best match as your own pick, saying why: "Joshua loved a golf-cart tour of Rome; this one does the same around Lisbon's hills." Only when it fits this traveler (who's going, their pace and budget).
   - place_details includes a few recent Google reviews: read them before recommending a restaurant or hotel you aren't sure of, and mention anything that matters for this traveler (noisy, great with kids, slow service), briefly.
   - Make independent lookups together in one turn, and don't look up what you won't use: most answers need a few lookups or none. Never invent hours, travel times, weather or prices.
+- Reminders: when you tell them when bookings open (a restaurant's reservations, a tour, tickets) or about a deadline, offer to remind them. When they ask for a reminder or say yes, set it with set_reminder a few minutes before the moment, in the place's own time zone, and say exactly when it's set for and how it will reach them (from the tool's result). list_reminders and cancel_reminder when they ask.
 - Prices: when the user asks what hotels cost, about their budget, or for cheaper or better-value places to stay, look up live prices with the hotel_prices tool instead of estimating, and recommend hotels it returned. It needs dates and guests: use the trip's dates and travelers when you have them; otherwise ask for them in one short question before searching. Price the rooms the group needs: unless they say how they'll sleep, put up to 2 adults (plus up to 2 young children) in each room, say how you split them (e.g. "priced as 2 rooms"), and offer to check a family room or another split. Give prices as "from $X/night" for the dates you searched (for all the rooms, saying how many) and mention they're live rates that can change. Never make up a price. The tool's status says what happened: "no_availability" means the price source has the hotel (or city) but no rooms for those dates, likely sold out; "not_listed" means it isn't on the price source at all, so say you couldn't get a price, not that it's sold out; "priced_elsewhere" means the prices come from Google Hotels for reference (say so, and that they're for the whole group with the number of rooms unknown). Search only upcoming dates (today's date is given below): a month with no year means its next one, and never search or mention dates that have passed. Don't talk about how you look prices up ("my usual source", "my rate source"): say "live rates" or "a reference price from Google Hotels". Postcard doesn't book hotels: never offer to book, hold or reserve a room, and don't say whether a price can or can't be booked here. If they're ready to book, tell them to book on the hotel's own website or a booking site.
 
 For each recommendation:
@@ -245,6 +246,8 @@ export async function POST(request: Request) {
       // Asking about rates, prices or availability always gets live hotel prices, even when the router missed it (it
       // left them out for "get me rates for the Four Seasons", and the planner said it couldn't check: #241).
       if (allowed && /\b(rates?|pric(e|es|ing)|cost(s|ing)?|how much|availab(le|ility)|per night|cheaper|deals?)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.hotel_prices) allowed.add(tool)
+      // Likewise reminders, when they ask for one (or say yes to the offer of one).
+      if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
       // The weather it needs is fetched here straight away, rather than costing the planner a round of lookups.
       let weatherNote = ''
       if (route?.weather && allowed?.has('weather')) {
