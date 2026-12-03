@@ -50,6 +50,12 @@ model User {
   // and other addresses besides their account email that may send to it (their assistant's, a work email).
   inboxToken        String?               @unique @db.VarChar(40)
   inboxSenders      String[]              @default([])
+  // Texting Postcard (lib/textPostcard): the number they linked by texting LINK and a code from Settings, in E.164
+  // (+16175551234), and that code while it's waiting.
+  phone             String?               @unique @db.VarChar(20)
+  phoneVerifiedAt   DateTime?
+  phoneLinkCode     String?               @unique @db.VarChar(8)
+  phoneLinkCodeExpires DateTime?
   oauthCodes        OAuthCode[]
   oauthTokens       OAuthToken[]
   createdAt         DateTime              @default(now())

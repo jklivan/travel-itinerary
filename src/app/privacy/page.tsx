@@ -4,7 +4,7 @@ import { SUPPORT_EMAIL } from '@/lib/support'
 
 export const metadata: Metadata = { title: 'Privacy Policy — Postcard' }
 
-const UPDATED = 'November 26, 2026'
+const UPDATED = 'December 2, 2026'
 
 const sections: { title: string; body: React.ReactNode }[] = [
   { title: 'What we collect', body: <ul className="list-disc space-y-1 pl-5">
@@ -13,6 +13,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     <li><strong>People you connect with:</strong> who you follow and who follows you.</li>
     <li><strong>Your contacts, only if you ask:</strong> in the iPhone app, Find friends from your contacts sends the email addresses in your contacts to Postcard once, to check which belong to Postcard accounts. They are compared and then discarded: never saved, never used for anything else, and never shared. Names and phone numbers stay on your phone (they’re used there to show who you can invite).</li>
     <li><strong>Planning chats:</strong> messages you send to the Plan with AI assistant and its replies, and lasting things you tell it about how you and the people you travel with like to travel (such as “vegetarian” or “no museums”), which it remembers for later chats. Health details, such as an allergy, are used in that chat and only kept if you ask it to remember them and agree (see our <Link href="/privacy/health-data" className="font-semibold text-link underline">Consumer Health Data Privacy Policy</Link>). You can see and remove what it remembers, or switch remembering off, in <strong>Settings → What Postcard knows about you</strong>.</li>
+    <li><strong>Your phone number, only if you link it:</strong> if you choose Text Postcard in Settings, the number you text from, so your texts reach your account. The texts and photos you send Postcard, and its replies, are used to plan your trips and add places to them, like the Plan with AI chat and emailed trips. Unlink it in Settings at any time.</li>
     <li><strong>Your device:</strong> if you turn on notifications in the iPhone app, a push token so we can send them.</li>
     <li><strong>How you use Postcard:</strong> which pages you open, how long you spend on them, and what you tap, along with your browser or device type. This is linked to your account when you’re signed in.</li>
   </ul> },
@@ -30,6 +31,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <li><strong>Neon</strong> hosts our database.</li>
       <li><strong>Google Maps and Places</strong> look up places and show maps and place photos.</li>
       <li><strong>Anthropic, OpenAI, and Google Gemini</strong> power AI features such as trip planning and importing trips from files. They receive the text you send to those features and relevant trip details.</li>
+      <li><strong>Sendblue</strong> carries texts between you and Postcard if you link your phone (iMessage, RCS or SMS). It receives your phone number and those texts.</li>
       <li><strong>Pexels</strong> provides stock cover photos.</li>
       <li><strong>PostHog</strong> measures how Postcard is used (pages opened, time spent, taps). It doesn’t use this for advertising.</li>
       <li><strong>Apple</strong> delivers push notifications; <strong>Google and Apple</strong> handle sign-in if you choose them.</li>

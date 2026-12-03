@@ -14,13 +14,15 @@ import { healthFrom, learnedFrom, memoryOn } from '@/lib/travelerMemory'
 import MemorySwitch from '@/components/MemorySwitch'
 import { ChevronRight, Mail, Sparkles } from 'lucide-react'
 import { inboxAddress } from '@/lib/inbox'
+import TextPostcard from '@/components/TextPostcard'
+import { POSTCARD_NUMBER, displayPhone, textingAllowed } from '@/lib/sendblue'
 
 export default async function SettingsPage() {
   const session = await auth()
   if (!session?.user?.id) redirect('/login')
   // AI assistants connected to this account (their keys still work): Muse, ChatGPT, Claude…
   const connected = await prisma.oAuthClient.findMany({ where: { tokens: { some: { userId: session.user.id, kind: 'refresh', revokedAt: null, expiresAt: { gt: new Date() } } } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } })
-  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true } })
+  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true, phone: true } })
   // What the AI planner has picked up about them in chats (lib/travelerMemory).
   const learned = learnedFrom(me?.bestVacation), health = healthFrom(me?.bestVacation), remembering = memoryOn(me?.bestVacation)
   const blocked = await prisma.block.findMany({ where: { blockerId: session.user.id }, orderBy: { createdAt: 'desc' }, select: { blocked: { select: { id: true, name: true, image: true } } } })
@@ -49,6 +51,7 @@ export default async function SettingsPage() {
           <span className="min-w-0 flex-1"><span className="block font-[family-name:var(--font-playfair)] text-title">Email trips to Postcard</span><span className="mt-0.5 block truncate text-sm text-muted">{me?.inboxToken ? inboxAddress(me.inboxToken) : 'Get your own address for confirmations'}</span></span><ChevronRight size={18} className="text-link" />
         </Link>
       </div>
+      {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} />}
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">
         <h2 id="learned-heading" className="type-label text-ink">What Postcard knows about you</h2>
         <p className="mt-0.5 text-sm text-brown">Things you’ve told the AI planner about how you travel. It uses them in every chat, so you don’t have to say them again. Health details, like an allergy, are only kept when you ask it to and tap Save (<Link href="/privacy/health-data" className="underline">how we handle health information</Link>).</p>

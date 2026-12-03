@@ -192,9 +192,22 @@ export async function processInboundEmail(emailId: string, origin: string) {
   const byOther = sender !== user.email.toLowerCase()
   if (!places.length) { await reply(byOther ? user.email : sender, byOther ? `Nothing found in ${sender}’s email` : subject, ['Postcard couldn’t find any hotels, restaurants or things to do in that email. Send a booking confirmation or a trip summary that names the places and their towns.']); return }
 
+  const imported = await importForUser(user.id, parts, places, stableId(emailId, 'inbox'))
+  if (!imported) return
+  const { plan, created, checks, refs } = imported
+  const checkLine = checks.length ? [`${checks.length === 1 ? `${checks[0]}’s booking is` : `The bookings for ${checks.slice(0, -1).join(', ')} and ${checks.at(-1)} are`} for a different day or time than your trip has. Open Postcard to choose which is right; it moves ${checks.length === 1 ? 'it' : 'them'} if you pick the booking.`] : []
+  if (byOther) await reply(sender, subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to their Postcard trip “${plan.title}”. Thanks!`])
+  await reply(user.email, byOther ? `${sender} added ${places.length === 1 ? 'a place' : 'places'} to “${plan.title}”` : subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to ${created ? 'a new private plan, ' : ''}“${plan.title}”. Places already in the trip were updated, not repeated.`,
+    ...checkLine, 'Plans stay private until you post them.'], [{ href: `${origin}/plan/${plan.id}`, label: 'Open the trip' }, { href: `${origin}/inbox/${refs.ref}`, label: 'Wrong trip? Move these places, make them their own trip, or undo' }])
+}
+
+// Places read from an email or a text, added to the private plan they belong to (its dates or places match), or a new
+// one. `id` is stable per email or text, so a retry finds the same import and plan.
+export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string) {
+  const user = { id: userId }
   const dates = datesOf(parts, places)
   // This email's own ids: its import and any plan it starts, both found again from one reference in the reply's links.
-  const refs = inboxRefs(stableId(emailId, 'inbox'))
+  const refs = inboxRefs(id)
   let plan: { id: string; title: string } | null = await matchingPlan(user.id, dates, places)
   const created = !plan
   if (!plan) {
@@ -202,7 +215,7 @@ export async function processInboundEmail(emailId: string, origin: string) {
     const form = new FormData()
     for (const [key, value] of Object.entries({ clientId: refs.plan, title, destination: '', audience: 'family', format: 'auto', startDate: dates?.start ?? '', endDate: dates?.end ?? '' })) form.set(key, value)
     const started = await actAs(user.id, () => startPlan(form))
-    if (!started.id) { log('could not start plan', started.error); return }
+    if (!started.id) { log('could not start plan', started.error); return null }
     plan = { id: started.id, title }
   }
   // Marked as importing meanwhile, so the trip says so rather than showing no places (components/ImportingNotice).
@@ -210,13 +223,10 @@ export async function processInboundEmail(emailId: string, origin: string) {
   await prisma.itinerary.update({ where: { id: planId }, data: { importingSince: new Date() } })
   const result = await actAs(user.id, () => importIntoPlan(planId, refs.import, places, dates))
     .finally(() => prisma.itinerary.update({ where: { id: planId }, data: { importingSince: null } }).catch(() => {}))
-  if (result.error) { log('import failed', result.error); return }
+  if (result.error) { log('import failed', result.error); return null }
   log('imported', places.length, 'places')
   await noteImported(user.id, plan.id, created)
   // Bookings for places already in the trip on another day or time: the app asks which is right when it's opened.
   const checks = 'checks' in result && Array.isArray(result.checks) ? result.checks : []
-  const checkLine = checks.length ? [`${checks.length === 1 ? `${checks[0]}’s booking is` : `The bookings for ${checks.slice(0, -1).join(', ')} and ${checks.at(-1)} are`} for a different day or time than your trip has. Open Postcard to choose which is right; it moves ${checks.length === 1 ? 'it' : 'them'} if you pick the booking.`] : []
-  if (byOther) await reply(sender, subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to their Postcard trip “${plan.title}”. Thanks!`])
-  await reply(user.email, byOther ? `${sender} added ${places.length === 1 ? 'a place' : 'places'} to “${plan.title}”` : subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to ${created ? 'a new private plan, ' : ''}“${plan.title}”. Places already in the trip were updated, not repeated.`,
-    ...checkLine, 'Plans stay private until you post them.'], [{ href: `${origin}/plan/${plan.id}`, label: 'Open the trip' }, { href: `${origin}/inbox/${refs.ref}`, label: 'Wrong trip? Move these places, make them their own trip, or undo' }])
+  return { plan, created, checks: checks as string[], refs }
 }

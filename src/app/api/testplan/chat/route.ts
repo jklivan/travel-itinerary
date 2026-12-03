@@ -2,6 +2,7 @@ import { placeStatus, type PlaceStatus } from '@/lib/placeStatus'
 import Anthropic from '@anthropic-ai/sdk'
 import { after } from 'next/server'
 import { auth } from '@/auth'
+import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
 import { loadPlanningContext } from '@/lib/testplanContext'
 import { cleanPreferences, describePreferences } from '@/lib/travelPreferences'
@@ -142,7 +143,8 @@ const schema = {
 type RawRecommendation = { name: string; type: 'hotel' | 'food_drink' | 'activity'; destination: string; country: string; tripOption: string; day?: number; why: string; price?: string; source: 'friend' | 'you' | 'claude'; sourceItemId: string; friendName: string }
 
 export async function POST(request: Request) {
-  const userId = (await auth())?.user?.id
+  // A text to Postcard (lib/textPostcard) runs this as the person who sent it; otherwise it's whoever is signed in.
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return Response.json({ error: 'Please sign in.' }, { status: 401 })
   if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: 'ANTHROPIC_API_KEY is not configured.' }, { status: 500 })
   const body = await request.json().catch(() => null) as { chatId?: unknown; message?: unknown; tripId?: unknown; preferences?: unknown } | null
