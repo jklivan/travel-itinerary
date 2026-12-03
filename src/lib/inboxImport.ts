@@ -202,13 +202,13 @@ export async function processInboundEmail(emailId: string, origin: string) {
 }
 
 // Places read from an email or a text, added to the private plan they belong to (its dates or places match), or a new
-// one. `id` is stable per email or text, so a retry finds the same import and plan.
-export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string) {
+// one (always a new one with newTrip). `id` is stable per email or text, so a retry finds the same import and plan.
+export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string, { newTrip = false } = {}) {
   const user = { id: userId }
   const dates = datesOf(parts, places)
   // This email's own ids: its import and any plan it starts, both found again from one reference in the reply's links.
   const refs = inboxRefs(id)
-  let plan: { id: string; title: string } | null = await matchingPlan(user.id, dates, places)
+  let plan: { id: string; title: string } | null = newTrip ? null : await matchingPlan(user.id, dates, places)
   const created = !plan
   if (!plan) {
     const title = parts.map(part => part.title?.trim()).find(Boolean)?.slice(0, 160) || `Trip to ${places[0].destination}`
