@@ -93,8 +93,8 @@ type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendation
 // A question for the AI planner, answered by text. The same chat carries on for a few hours, so a reply to its question
 // ("July", "2 kids") continues it.
 // About one of their trips (tripId): carries on that trip's latest chat, as the chat on the trip page does.
-async function plan(userId: string, from: string, text: string, origin: string, tripId?: string) {
-  const fresh = /^(new|new trip|start over)\b/i.test(text)
+async function plan(userId: string, from: string, text: string, origin: string, tripId?: string, newTopic = false) {
+  const fresh = newTopic || /^(new|new trip|start over)\b/i.test(text)
   const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } }) : null
   const recent = fresh ? null : trip ? await prisma.planChat.findFirst({ where: { userId, tripId: trip.id }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
     : await prisma.planChat.findFirst({ where: { userId, tripId: null, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
@@ -156,9 +156,61 @@ const TEXT_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {} } },
 ]
 
-// A text that isn't an import: the assistant decides whether it's a lookup (answered here, in a few rounds of tools at
-// most), planning (the planner answers) or making the trip.
+// A text that isn't an import. A quick router (routeText) sends it to one of three: a quick lookup (answered by lookup(),
+// with the connector's tools), the AI planner (the same setup as Plan with AI, in the trip's chat when it's about one of
+// their trips), or making the trip. When unsure it picks the planner. A follow-up within a few hours stays in the chat it
+// follows unless it's clearly something new.
 async function assist(userId: string, from: string, text: string, origin: string) {
+  const [active, trips] = await Promise.all([
+    recentChat(userId),
+    prisma.itinerary.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, title: true, visibility: true, startDate: true, datesFlexible: true, destinations: { select: { name: true } } } }),
+  ])
+  const route = await routeText(text, active, trips)
+  log('route', JSON.stringify({ to: route.to, trip: !!route.tripId, new: route.newTopic }))
+  if (route.to === 'make_trip') return makeTrip(userId, from, origin)
+  if (route.to === 'lookup') return lookup(userId, from, text, origin)
+  // The planner: the trip the router named, else (a follow-up) the trip the active chat is about.
+  const tripId = route.tripId ?? (route.newTopic ? undefined : active?.tripId ?? undefined)
+  return plan(userId, from, text, origin, tripId, route.newTopic && !route.tripId)
+}
+
+const ROUTER_MODEL = 'claude-haiku-4-5-20251001'
+type Route = { to: 'lookup' | 'planner' | 'make_trip'; tripId: string | null; newTopic: boolean }
+
+async function routeText(text: string, active: Awaited<ReturnType<typeof recentChat>>, trips: { id: string; title: string; visibility: string; startDate: Date; datesFlexible: boolean; destinations: { name: string }[] }[]): Promise<Route> {
+  const last = active ? lastAssistantTurn(active.turns) : null
+  const activeTrip = active?.tripId ? trips.find(trip => trip.id === active.tripId) : null
+  const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
+  const system = `Route a text message sent to Postcard, a travel app, to the right handler. Call route once.
+- lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere, or adding named places to a trip they name.
+- planner: everything else, and whenever unsure: planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
+- make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
+trip_id: the trip the text is about, from their trips below, if it names or clearly means one; otherwise null.
+new_topic: true only when they clearly start something different from the active conversation (a new destination or trip).
+
+Their trips:
+${tripList || '(none)'}
+
+Active conversation: ${active && last ? `${Math.round((Date.now() - active.updatedAt.getTime()) / 60000)} minutes ago, ${activeTrip ? `about the trip ${activeTrip.id} (${activeTrip.title})` : 'not tied to a trip'}. The planner's last message: ${last.text.slice(0, 600)}` : 'none in the last few hours.'}`
+  try {
+    const response = await client.messages.create({ model: ROUTER_MODEL, max_tokens: 200, system, messages: [{ role: 'user', content: text }],
+      tool_choice: { type: 'tool', name: 'route' },
+      tools: [{ name: 'route', description: 'Where this text goes.', input_schema: { type: 'object', properties: {
+        to: { type: 'string', enum: ['lookup', 'planner', 'make_trip'] }, trip_id: { type: ['string', 'null'] }, new_topic: { type: 'boolean' } }, required: ['to', 'trip_id', 'new_topic'] } }] })
+    const call = response.content.find((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use')
+    const input = (call?.input ?? {}) as { to?: string; trip_id?: unknown; new_topic?: unknown }
+    const to = input.to === 'lookup' || input.to === 'make_trip' ? input.to : 'planner'
+    const tripId = typeof input.trip_id === 'string' && trips.some(trip => trip.id === input.trip_id) ? input.trip_id : null
+    return { to, tripId, newTopic: input.new_topic === true }
+  } catch (error) {
+    log('router failed', error instanceof Error ? error.message : error)
+    return { to: 'planner', tripId: null, newTopic: false }
+  }
+}
+
+// A quick lookup of saved data (their trips, friends' trips and picks), answered here in a few rounds of tools at most. It
+// can still hand over to the planner or make the trip if the text turns out to need it.
+async function lookup(userId: string, from: string, text: string, origin: string) {
   const recent = await recentChat(userId)
   const lastTurn = recent ? lastAssistantTurn(recent.turns) : null
   const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
