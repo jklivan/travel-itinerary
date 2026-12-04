@@ -35,7 +35,7 @@ export default function TextPostcard({ number, numberLabel, phone, admin }: { nu
       </div>
       : <button type="button" disabled={pending} onClick={() => startTransition(async () => { setError(''); const result = await startPhoneLink(); if ('code' in result && result.code) setCode(result.code); else setError(result.error ?? 'Please try again.') })} className="btn btn-primary btn-sm mt-3">Link your phone</button>}
     {admin && <div className="mt-3 border-t border-line-soft pt-3">
-      <button type="button" disabled={pending} onClick={() => startTransition(async () => { setError(''); setConnected(''); const result = await connectTexting(); if ('error' in result && result.error) setError(result.error); else if ('host' in result) setConnected(result.result === 'already' ? `Sendblue already sends texts to ${result.host}.` : `Connected: Sendblue now sends texts to ${result.host}.`) })} className="btn btn-outline btn-sm">Connect texting to this site</button>
+      <button type="button" disabled={pending} onClick={() => startTransition(async () => { setError(''); setConnected(''); const result = await connectTexting(); if ('error' in result && result.error) setError(result.error); else if ('host' in result) setConnected(result.result === 'already' ? `Sendblue already sends texts to ${result.host}.` : `Connected: Sendblue now sends texts to ${result.host}${result.result === 'moved' ? ' only (no longer to the other site)' : ''}.`) })} className="btn btn-outline btn-sm">Connect texting to this site</button>
       {connected && <p role="status" className="mt-2 text-sm text-ink">{connected}</p>}
     </div>}
     {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}

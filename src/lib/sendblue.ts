@@ -31,11 +31,21 @@ function webhookSecret() {
   return apiSecret ? createHmac('sha256', apiSecret).update('postcard-webhook').digest('hex') : ''
 }
 
-// Points Sendblue's "receive" webhook (texts to Postcard's number) at this site, unless it already is.
+// Points Sendblue's "receive" webhook (texts to Postcard's number) at this site only: Postcard's webhook on any other
+// site (the preview, once the live site connects) is removed, or each text would be answered twice.
 export async function registerWebhook(url: string) {
-  const current = JSON.stringify(await call('account/webhooks', {}, 'GET') ?? '')
-  if (current.includes(url)) return 'already'
-  return await call('account/webhooks', { webhooks: [{ url, secret: webhookSecret() }], type: 'receive' }) ? 'added' : 'failed'
+  const config = await call('account/webhooks', {}, 'GET')
+  const urls: string[] = []
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string' && /^https:\/\//.test(value)) urls.push(value)
+    else if (Array.isArray(value)) value.forEach(collect)
+    else if (value && typeof value === 'object') Object.values(value).forEach(collect)
+  }
+  collect(config)
+  const others = [...new Set(urls.filter(other => other !== url && other.endsWith('/api/sendblue')))]
+  if (others.length && !await call('account/webhooks', { webhooks: others, type: 'receive' }, 'DELETE')) return 'failed'
+  if (urls.includes(url)) return others.length ? 'moved' : 'already'
+  return await call('account/webhooks', { webhooks: [{ url, secret: webhookSecret() }], type: 'receive' }) ? (others.length ? 'moved' : 'added') : 'failed'
 }
 
 // The webhook's secret comes back in a request header. Sendblue's docs don't name the header, so any header carrying
