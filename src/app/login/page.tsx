@@ -7,7 +7,7 @@ import PasswordField from '@/components/ui/PasswordField'
 import SocialSignIn from '@/components/SocialSignIn'
 import { useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
-import { oauthReturn, saveTripId } from '@/lib/saveTripReturn'
+import { TEXT_POSTCARD_SETTINGS, oauthReturn, saveTripId } from '@/lib/saveTripReturn'
 
 function LoginForm() {
   const [state, action, pending] = useActionState(login, undefined)
@@ -22,7 +22,7 @@ function LoginForm() {
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <h1 className="type-display">Welcome back</h1>
-          <p className="text-sm text-brown mt-1">{tripId ? 'Sign in to save this trip. We’ll bring you back so you can add it to your saved trips.' : oauthReturn(searchParams.get('next')) ? 'Sign in to connect your AI assistant to Postcard.' : 'Sign in to Postcard. Your places are waiting.'}</p>
+          <p className="text-sm text-brown mt-1">{tripId ? 'Sign in to save this trip. We’ll bring you back so you can add it to your saved trips.' : searchParams.get('next') === TEXT_POSTCARD_SETTINGS ? 'Sign in to start texting Postcard.' : oauthReturn(searchParams.get('next')) ? 'Sign in to connect your AI assistant to Postcard.' : 'Sign in to Postcard. Your places are waiting.'}</p>
         </div>
 
         <div className="panel p-6">

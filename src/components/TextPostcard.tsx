@@ -21,7 +21,7 @@ export default function TextPostcard({ number, numberLabel, phone, admin }: { nu
     return () => clearInterval(timer)
   }, [code, phone, router])
   const message = `LINK ${code}`
-  return <section className="panel mt-3 p-4" aria-labelledby="text-postcard-heading">
+  return <section id="text-postcard" className="panel mt-3 scroll-mt-24 p-4" aria-labelledby="text-postcard-heading">
     <div className="flex items-center gap-4">
       <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-link/10 text-link"><MessageCircle size={22} /></span>
       <span className="min-w-0 flex-1"><span id="text-postcard-heading" className="block font-[family-name:var(--font-playfair)] text-title">Text Postcard</span>
