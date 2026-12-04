@@ -7,6 +7,8 @@ import bcrypt from 'bcryptjs'
 import { followSuggestedPeople } from '@/lib/suggestedPeople'
 import { appleClientSecret } from '@/lib/appleSecret'
 import { verifyNativeIdToken } from '@/lib/nativeSignIn'
+import { addNewAccount } from '@/lib/emailList'
+import { after } from 'next/server'
 
 const appleSecret = appleClientSecret()
 
@@ -18,6 +20,7 @@ async function accountForEmail(email: string, name: string) {
   if (existing) return existing
   const created = await prisma.user.create({ data: { email, name: name.trim().slice(0, 80) || email.split('@')[0] } })
   await followSuggestedPeople(created.id).catch(error => console.error('[auth] suggested follows failed', error))
+  after(() => addNewAccount(created.id))
   return created
 }
 

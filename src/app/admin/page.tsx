@@ -1,5 +1,6 @@
 import PlaceIdBackfill from '@/components/PlaceIdBackfill'
 import AdminReports from '@/components/AdminReports'
+import EmailListSync from '@/components/EmailListSync'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { redirect } from 'next/navigation'
@@ -89,6 +90,7 @@ export default async function AdminPage() {
       <AdminReports />
 
       <PlaceIdBackfill />
+      <EmailListSync />
 
       {/* ── Top stats ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

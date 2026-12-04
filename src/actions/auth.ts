@@ -7,6 +7,8 @@ import { redirect } from 'next/navigation'
 import { AuthError } from 'next-auth'
 import { oauthReturn, saveTripId } from '@/lib/saveTripReturn'
 import { followSuggestedPeople } from '@/lib/suggestedPeople'
+import { addNewAccount } from '@/lib/emailList'
+import { after } from 'next/server'
 
 type FieldErrors = { name?: string[]; email?: string[]; password?: string[] }
 
@@ -34,6 +36,8 @@ export async function register(state: RegisterState, formData: FormData): Promis
   const user = await prisma.user.create({ data: { name, email, password: hashed }, select: { id: true } })
   // Start out following the most active travelers (shown on the welcome page, where they can unfollow).
   await followSuggestedPeople(user.id).catch(error => console.error('[register] suggested follows failed', error))
+  // On Postcard's email list (Resend), after the response so sign-up never waits on it.
+  after(() => addNewAccount(user.id))
 
   const tripId = saveTripId(formData.get('saveTrip'))
   // Signing up while connecting an AI assistant: sign in, then straight back to its "Allow" page.

@@ -29,6 +29,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     <ul className="mt-2 list-disc space-y-1 pl-5">
       <li><strong>Vercel</strong> hosts the app and stores uploaded photos.</li>
       <li><strong>Neon</strong> hosts our database.</li>
+      <li><strong>Resend</strong> sends Postcard’s emails: sign-in and account emails, replies to trips you email in, and occasional updates about Postcard, which you can unsubscribe from in any of them.</li>
       <li><strong>Google Maps and Places</strong> look up places and show maps and place photos.</li>
       <li><strong>Anthropic, OpenAI, and Google Gemini</strong> power AI features such as trip planning and importing trips from files. They receive the text you send to those features and relevant trip details.</li>
       <li><strong>Sendblue</strong> carries texts between you and Postcard if you link your phone (iMessage, RCS or SMS). It receives your phone number and those texts.</li>
