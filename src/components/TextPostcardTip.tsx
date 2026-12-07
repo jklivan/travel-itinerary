@@ -8,13 +8,14 @@ const KEY = 'postcard.tip.textPostcard'
 
 // A one-time pop-up in the feed for people who haven't linked a phone: you can text Postcard now, with Set it up going to
 // Text Postcard in Settings. Floats above the feed like the other tips; shows once until closed, remembered on this device.
-export default function TextPostcardTip() {
+// always: the admin's preview (/?tip=text), shown even when already closed.
+export default function TextPostcardTip({ always = false }: { always?: boolean }) {
   const [show, setShow] = useState(false)
   useEffect(() => {
     let seen = false
     try { seen = localStorage.getItem(KEY) === '1' } catch { /* storage off: show it this time */ }
-    if (!seen) { const timer = setTimeout(() => setShow(true), 600); return () => clearTimeout(timer) }
-  }, [])
+    if (!seen || always) { const timer = setTimeout(() => setShow(true), 600); return () => clearTimeout(timer) }
+  }, [always])
   function close() {
     setShow(false)
     try { localStorage.setItem(KEY, '1') } catch { /* nothing to remember it in */ }

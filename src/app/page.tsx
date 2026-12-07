@@ -15,17 +15,17 @@ import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; feed?: string; posted?: string }>
+  searchParams: Promise<{ search?: string; feed?: string; posted?: string; tip?: string }>
 }) {
-  const { search, feed: requestedFeed, posted } = await searchParams
+  const { search, feed: requestedFeed, posted, tip } = await searchParams
   const searchQuery = search?.trim() || ''
   const feed = ['all', 'friends', 'expert'].includes(requestedFeed ?? '') ? requestedFeed! : 'all'
   return <Suspense key={searchQuery} fallback={<div role="status" className="max-w-5xl mx-auto px-4 py-6">{searchQuery ? `Searching for “${searchQuery}”…` : 'Loading trips…'}</div>}>
-    <FeedResults searchQuery={searchQuery} feed={feed} posted={posted} />
+    <FeedResults searchQuery={searchQuery} feed={feed} posted={posted} previewTip={tip === 'text'} />
   </Suspense>
 }
 
-async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string; feed: string; posted?: string }) {
+async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { searchQuery: string; feed: string; posted?: string; previewTip?: boolean }) {
   const session = await auth()
   const userId = session?.user?.id ?? null
   // Signed out: the welcome screen instead of the feed.
@@ -70,6 +70,8 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
   // Texting Postcard is new: a one-time tip for anyone it's open to who hasn't linked a phone yet.
   const me = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, phone: true } })
   const textTip = !!me && !me.phone && textingAllowed(me.email)
+  // /?tip=text shows it to the admin anyway, to see how it looks.
+  const previewTextTip = previewTip && !!me && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()
 
   const justPosted = posted && userId ? itineraries.find(trip => trip.id === posted && trip.userId === userId) : undefined
   const feedTrips = justPosted ? [justPosted, ...itineraries.filter(trip => trip.id !== justPosted.id)] : itineraries
@@ -94,7 +96,7 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
 
   return (
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
-      {textTip && <TextPostcardTip />}
+      {(textTip || previewTextTip) && <TextPostcardTip always={previewTextTip} />}
       <Suspense fallback={null}><StoryFeed userId={userId} following={false} /></Suspense>
       {/* The feed itself; no heading or All / Friends / Expert recs tabs (/?feed= still works). */}
       <h1 className="sr-only">Trips for you</h1>
