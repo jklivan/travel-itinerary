@@ -1,6 +1,8 @@
 import PlaceIdBackfill from '@/components/PlaceIdBackfill'
 import AdminReports from '@/components/AdminReports'
 import EmailListSync from '@/components/EmailListSync'
+import SpamAccounts from '@/components/SpamAccounts'
+import { SPAM_NAME_HINTS, looksLikeSpamName } from '@/lib/spamNames'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { redirect } from 'next/navigation'
@@ -12,6 +14,10 @@ export default async function AdminPage() {
   if (!ADMIN_EMAIL || session?.user?.email !== ADMIN_EMAIL) {
     redirect('/')
   }
+
+  // Accounts whose name is really a link (spam bots): narrowed in the database, then checked properly here.
+  const spam = (await prisma.user.findMany({ where: { OR: SPAM_NAME_HINTS.map(hint => ({ name: { contains: hint, mode: 'insensitive' as const } })) }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, createdAt: true } }))
+    .filter(user => looksLikeSpamName(user.name)).map(user => ({ id: user.id, name: user.name, joined: user.createdAt.toISOString().slice(0, 10) }))
 
   const now = new Date()
   const ago7  = new Date(now.getTime() - 7  * 24 * 60 * 60 * 1000)
@@ -90,6 +96,7 @@ export default async function AdminPage() {
       <AdminReports />
 
       <PlaceIdBackfill />
+      <SpamAccounts accounts={spam} />
       <EmailListSync />
 
       {/* ── Top stats ── */}

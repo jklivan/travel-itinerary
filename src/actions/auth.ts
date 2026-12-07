@@ -8,6 +8,7 @@ import { AuthError } from 'next-auth'
 import { oauthReturn, saveTripId } from '@/lib/saveTripReturn'
 import { followSuggestedPeople } from '@/lib/suggestedPeople'
 import { addNewAccount } from '@/lib/emailList'
+import { looksLikeSpamName } from '@/lib/spamNames'
 import { after } from 'next/server'
 
 type FieldErrors = { name?: string[]; email?: string[]; password?: string[] }
@@ -24,6 +25,7 @@ export async function register(state: RegisterState, formData: FormData): Promis
 
   const errors: FieldErrors = {}
   if (!name || name.length < 2) errors.name = ['Name must be at least 2 characters.']
+  else if (looksLikeSpamName(name) || name.length > 80) errors.name = ['Please use your real name.']
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = ['Valid email required.']
   if (!password || password.length < 8) errors.password = ['Password must be at least 8 characters.']
 
@@ -31,6 +33,9 @@ export async function register(state: RegisterState, formData: FormData): Promis
 
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing) return { errors: { email: ['An account with this email already exists.'] } }
+  // Bots sign up in bursts (three spam accounts in nine seconds, #250): a burst of email sign-ups is asked to wait.
+  const lastMinute = await prisma.user.count({ where: { password: { not: null }, createdAt: { gt: new Date(Date.now() - 60_000) } } })
+  if (lastMinute >= 3) return { errors: { email: ['Lots of people are signing up right now. Please try again in a minute.'] } }
 
   const hashed = await bcrypt.hash(password, 10)
   const user = await prisma.user.create({ data: { name, email, password: hashed }, select: { id: true } })

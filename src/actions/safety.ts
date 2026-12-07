@@ -7,6 +7,8 @@ import { unregisterPushDevice } from '@/actions/notifications'
 
 import { REPORT_KINDS as KINDS, REPORT_REASONS, type ReportKind } from '@/lib/reports'
 import { releaseLater, userPhotoUrls } from '@/lib/photoCleanup'
+import { removeFromEmailList } from '@/lib/emailList'
+import { looksLikeSpamName } from '@/lib/spamNames'
 
 // Whose content it is, and whether the reporter can see it (you can only report what you can see).
 async function subjectOf(kind: ReportKind, targetId: string, reporterId: string): Promise<string | null | undefined> {
@@ -68,16 +70,36 @@ export async function deleteAccount(confirmation: string) {
   try {
     await unregisterPushDevice().catch(() => {})
     const photos = await userPhotoUrls(userId)
+    const email = (await prisma.user.findUnique({ where: { id: userId }, select: { email: true } }))?.email
     await prisma.$transaction([
       // Trips first (they don't go with the account on their own); everything else is removed with the account.
       prisma.itinerary.deleteMany({ where: { userId } }),
       prisma.user.delete({ where: { id: userId } }),
     ])
-    // Their photos' files go too (any still shown elsewhere, e.g. a trip someone copied, stay).
+    // Their photos' files go too (any still shown elsewhere, e.g. a trip someone copied, stay), and they come off the
+    // email list.
     releaseLater(photos)
+    if (email) await removeFromEmailList(email)
   } catch { return { error: 'Could not delete your account. Please try again.' } }
   // The page then reloads itself on the home page.
   await signOut({ redirect: false })
+  return { success: true }
+}
+
+// Admin: delete a spam account (one whose name is really a link, listed on the admin page), with everything in it,
+// like deleting your own account, and take it off the email list. Only spam-looking names, so a real person can't be
+// deleted from here by mistake.
+export async function deleteSpamAccount(id: string) {
+  const session = await auth()
+  if (!process.env.ADMIN_EMAIL || session?.user?.email !== process.env.ADMIN_EMAIL) return { error: 'Not allowed.' }
+  const user = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, email: true } })
+  if (!user) return { error: 'Already deleted.' }
+  if (!looksLikeSpamName(user.name)) return { error: 'This name doesn’t look like spam, so it can’t be deleted here.' }
+  const photos = await userPhotoUrls(user.id)
+  await prisma.$transaction([prisma.itinerary.deleteMany({ where: { userId: user.id } }), prisma.user.delete({ where: { id: user.id } })])
+  releaseLater(photos)
+  await removeFromEmailList(user.email)
+  revalidatePath('/admin')
   return { success: true }
 }
 

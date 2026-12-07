@@ -8,6 +8,7 @@ import { followSuggestedPeople } from '@/lib/suggestedPeople'
 import { appleClientSecret } from '@/lib/appleSecret'
 import { verifyNativeIdToken } from '@/lib/nativeSignIn'
 import { addNewAccount } from '@/lib/emailList'
+import { looksLikeSpamName } from '@/lib/spamNames'
 import { after } from 'next/server'
 
 const appleSecret = appleClientSecret()
@@ -18,7 +19,9 @@ async function accountForEmail(email: string, name: string) {
   const existing = await prisma.user.findUnique({ where: { email } })
     ?? await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, orderBy: { createdAt: 'asc' } })
   if (existing) return existing
-  const created = await prisma.user.create({ data: { email, name: name.trim().slice(0, 80) || email.split('@')[0] } })
+  // A name that's really a link (spam) isn't used: the email's name instead.
+  const clean = looksLikeSpamName(name) ? '' : name.trim().slice(0, 80)
+  const created = await prisma.user.create({ data: { email, name: clean || email.split('@')[0] } })
   await followSuggestedPeople(created.id).catch(error => console.error('[auth] suggested follows failed', error))
   after(() => addNewAccount(created.id))
   return created

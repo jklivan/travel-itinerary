@@ -68,3 +68,10 @@ export async function copyUsersBatch(after?: string) {
   }
   return { added, skipped, failed, next: users.length === 150 ? users.at(-1)!.id : null }
 }
+
+// A deleted account (or a spam one) comes off the list: its Resend contact is removed.
+export async function removeFromEmailList(email: string) {
+  if (!process.env.RESEND_API_KEY) return
+  const response = await resend(`/contacts/${encodeURIComponent(email)}`, { method: 'DELETE' }).catch(() => null)
+  if (response && !response.ok && response.status !== 404) log('remove failed', response.status)
+}
