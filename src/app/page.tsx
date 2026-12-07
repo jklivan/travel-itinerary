@@ -8,6 +8,8 @@ import ItineraryCard from '@/components/ItineraryCard'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import WelcomeScreen from '@/components/WelcomeScreen'
+import TextPostcardTip from '@/components/TextPostcardTip'
+import { textingAllowed } from '@/lib/sendblue'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 
 export default async function FeedPage({
@@ -65,6 +67,10 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
       : Promise.resolve([]),
   ])
 
+  // Texting Postcard is new: a one-time tip for anyone it's open to who hasn't linked a phone yet.
+  const me = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, phone: true } })
+  const textTip = !!me && !me.phone && textingAllowed(me.email)
+
   const justPosted = posted && userId ? itineraries.find(trip => trip.id === posted && trip.userId === userId) : undefined
   const feedTrips = justPosted ? [justPosted, ...itineraries.filter(trip => trip.id !== justPosted.id)] : itineraries
 
@@ -88,6 +94,7 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
 
   return (
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
+      {textTip && <TextPostcardTip />}
       <Suspense fallback={null}><StoryFeed userId={userId} following={false} /></Suspense>
       {/* The feed itself; no heading or All / Friends / Expert recs tabs (/?feed= still works). */}
       <h1 className="sr-only">Trips for you</h1>
