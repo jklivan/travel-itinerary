@@ -94,7 +94,9 @@ export function tripQuality(trip: RankableTrip) {
     + (trip.photos.length ? 1 : 0) + Math.min(places, 15) / 7 + ((trip.tripRating ?? 0) >= 4 ? 0.5 : 0)
 }
 
-export function rankForYou<T extends RankableTrip>(trips: T[], signals: FeedSignals, viewerId: string, now = Date.now()): T[] {
+// Never their own trips (the feed shows them a just-posted one separately).
+export function rankForYou<T extends RankableTrip>(all: T[], signals: FeedSignals, viewerId: string, now = Date.now()): T[] {
+  const trips = all.filter(trip => trip.userId !== viewerId)
   const age = (trip: T) => (now - (trip.publishedAt ?? trip.createdAt).getTime()) / DAY
   // Friends' posts from the last two weeks lead, newest first.
   const fresh = trips.filter(trip => signals.followed.has(trip.userId) && age(trip) <= 14).sort((a, b) => age(a) - age(b))
@@ -110,8 +112,7 @@ export function rankForYou<T extends RankableTrip>(trips: T[], signals: FeedSign
     const seenPenalty = seen ? (seen.opened ? -1.5 : -Math.min(seen.times, 4) * 1.2) : 0
     // Good older trips they've never been shown get a turn.
     const unseen = !seen && age(trip) > 21 && quality >= 3 ? 1.5 : 0
-    const own = trip.userId === viewerId ? -2 : 0
-    return interest + friend + quality + recency + seenPenalty + unseen + own
+    return interest + friend + quality + recency + seenPenalty + unseen
   }
   const rest = trips.filter(trip => !freshIds.has(trip.id)).map(trip => ({ trip, score: score(trip) })).sort((a, b) => b.score - a.score).map(entry => entry.trip)
   // Not the same person twice in a row where it can be helped.

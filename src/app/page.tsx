@@ -87,11 +87,11 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
   if (searchQuery) after(() => prisma.feedEvent.create({ data: { userId, kind: 'search', term: searchQuery.toLowerCase().slice(0, 120) } }).catch(() => {}))
   else {
     const signals = await feedSignals(userId)
-    if (feed === 'following') ordered = itineraries.filter(trip => signals.followed.has(trip.userId))
+    if (feed === 'following') ordered = itineraries.filter(trip => signals.followed.has(trip.userId) && trip.userId !== userId)
     else {
       ordered = rankForYou(itineraries, signals, userId)
       // Rows that break up the feed: because you're planning…, where to go this season, the most saved hotels.
-      const rows = [planningCollection(itineraries, signals.planning, userId), seasonCollection(itineraries), await hotelsCollection(userId).catch(() => null)]
+      const rows = [planningCollection(itineraries, signals.planning, userId), seasonCollection(itineraries, userId), await hotelsCollection(userId).catch(() => null)]
       collections.push(...rows.filter((row): row is Collection => !!row))
     }
   }

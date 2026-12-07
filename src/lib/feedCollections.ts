@@ -22,11 +22,11 @@ type FeedTrip = RankableTrip & {
 const coverOf = (trip: FeedTrip) => [trip.coverPhoto, ...(trip.photos as { url: string }[]).map(photo => photo.url)].find(url => url && !isStock(url)) ?? null
 
 // "Where to go this winter": destinations of posted trips taken in this season, the most-loved first, each with a photo.
-export function seasonCollection(trips: FeedTrip[], now = new Date()): Collection | null {
+export function seasonCollection(trips: FeedTrip[], viewerId: string, now = new Date()): Collection | null {
   const season = SEASONS[Math.floor(((now.getMonth() + 1) % 12) / 3)]
   const byPlace = new Map<string, { label: string; score: number; photo: string | null }>()
   for (const trip of trips) {
-    if (!tripSeason(trip)?.split(' / ').includes(season)) continue
+    if (trip.userId === viewerId || !tripSeason(trip)?.split(' / ').includes(season)) continue
     const photo = coverOf(trip)
     if (!photo) continue
     const main = trip.destinations.find(destination => destination.name !== 'Destination to decide')
@@ -48,7 +48,7 @@ export async function hotelsCollection(viewerId: string): Promise<Collection | n
   const added = await prisma.destItem.groupBy({ by: ['name'], where: { type: 'hotel', destination: { itinerary: { createdAt: { gt: new Date(Date.now() - 30 * DAY) } } } }, _count: { _all: true }, orderBy: { _count: { name: 'desc' } }, take: 40 })
   if (!added.length) return null
   const posted = await prisma.destItem.findMany({
-    where: { type: 'hotel', name: { in: added.map(hotel => hotel.name) }, destination: { itinerary: { visibility: 'public', user: notBlocked(viewerId) } } },
+    where: { type: 'hotel', name: { in: added.map(hotel => hotel.name) }, destination: { itinerary: { visibility: 'public', userId: { not: viewerId }, user: notBlocked(viewerId) } } },
     select: { id: true, name: true, photoUrls: true, destination: { select: { name: true } } },
   })
   const tiles: CollectionTile[] = []
