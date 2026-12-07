@@ -90,6 +90,8 @@ export default function ShareToInstagram({ tripId, title, photos }: { tripId: st
     // Copied first, while the tap still counts (phones only allow copying straight from one).
     const copied = await navigator.clipboard.writeText(link).then(() => true, () => false)
     const name = `${title.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'postcard-trip'}.png`
+    // Sharing a trip tells the For You feed what they like (lib/feedRanking).
+    void fetch('/api/feed-events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'share', ids: [tripId] }) }).catch(() => {})
     const file = new File([preview.blob], name, { type: 'image/png' })
     if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
       await navigator.share({ files: [file] }).catch(() => {})

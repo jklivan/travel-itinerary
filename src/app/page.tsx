@@ -10,6 +10,12 @@ import { Suspense } from 'react'
 import WelcomeScreen from '@/components/WelcomeScreen'
 import TextPostcardTip from '@/components/TextPostcardTip'
 import { textingAllowed } from '@/lib/sendblue'
+import { after } from 'next/server'
+import { Fragment } from 'react'
+import FeedCollection from '@/components/FeedCollection'
+import FeedSeen from '@/components/FeedSeen'
+import { feedSignals, rankForYou } from '@/lib/feedRanking'
+import { hotelsCollection, planningCollection, seasonCollection, type Collection } from '@/lib/feedCollections'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 
 export default async function FeedPage({
@@ -19,7 +25,9 @@ export default async function FeedPage({
 }) {
   const { search, feed: requestedFeed, posted, tip } = await searchParams
   const searchQuery = search?.trim() || ''
-  const feed = ['all', 'friends', 'expert'].includes(requestedFeed ?? '') ? requestedFeed! : 'all'
+  // For You (ranked for this person, lib/feedRanking) or Following (people they follow, newest first). Old links' ?feed=friends
+  // opens Following, anything else For You.
+  const feed = requestedFeed === 'following' || requestedFeed === 'friends' ? 'following' : 'for-you'
   return <Suspense key={searchQuery} fallback={<div role="status" className="max-w-5xl mx-auto px-4 py-6">{searchQuery ? `Searching for “${searchQuery}”…` : 'Loading trips…'}</div>}>
     <FeedResults searchQuery={searchQuery} feed={feed} posted={posted} previewTip={tip === 'text'} />
   </Suspense>
@@ -73,8 +81,24 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
   // /?tip=text shows it to the admin anyway, to see how it looks.
   const previewTextTip = previewTip && !!me && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()
 
+  // A search keeps newest first (and counts as interest in that place); otherwise For You's order or Following's.
+  let ordered = itineraries
+  const collections: Collection[] = []
+  if (searchQuery) after(() => prisma.feedEvent.create({ data: { userId, kind: 'search', term: searchQuery.toLowerCase().slice(0, 120) } }).catch(() => {}))
+  else {
+    const signals = await feedSignals(userId)
+    if (feed === 'following') ordered = itineraries.filter(trip => signals.followed.has(trip.userId))
+    else {
+      ordered = rankForYou(itineraries, signals, userId)
+      // Rows that break up the feed: because you're planning…, where to go this season, the most saved hotels.
+      const rows = [planningCollection(itineraries, signals.planning, userId), seasonCollection(itineraries), await hotelsCollection(userId).catch(() => null)]
+      collections.push(...rows.filter((row): row is Collection => !!row))
+    }
+  }
   const justPosted = posted && userId ? itineraries.find(trip => trip.id === posted && trip.userId === userId) : undefined
-  const feedTrips = justPosted ? [justPosted, ...itineraries.filter(trip => trip.id !== justPosted.id)] : itineraries
+  const feedTrips = justPosted ? [justPosted, ...ordered.filter(trip => trip.id !== justPosted.id)] : ordered
+  // Where each row goes: after the 3rd, 7th and 12th trip.
+  const rowAfter = new Map(collections.map((row, index) => [[2, 6, 11][index], row]))
 
   const bucketSet = new Set(bucketIds.map((b) => b.itineraryId))
 
@@ -98,19 +122,23 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
       {(textTip || previewTextTip) && <TextPostcardTip always={previewTextTip} />}
       <Suspense fallback={null}><StoryFeed userId={userId} following={false} /></Suspense>
-      {/* The feed itself; no heading or All / Friends / Expert recs tabs (/?feed= still works). */}
-      <h1 className="sr-only">Trips for you</h1>
+      <h1 className="sr-only">{feed === 'following' ? 'Trips from people you follow' : 'Trips for you'}</h1>
+      {!searchQuery && <nav aria-label="Feed" className="tabs mb-4">
+        <Link href="/" aria-current={feed === 'for-you' ? 'page' : undefined} className="tab">For You</Link>
+        <Link href="/?feed=following" aria-current={feed === 'following' ? 'page' : undefined} className="tab">Following</Link>
+      </nav>}
       {searchQuery && <div className="mb-5">
         <h1 className="type-display">&quot;{searchQuery}&quot;</h1>
         <Link href="/" className="text-sm text-ink-soft hover:underline">Clear search</Link>
       </div>}
 
-      {justPosted && feed === 'all' && <p role="status" className="mb-3 rounded-xl bg-mist px-4 py-3 text-sm text-ink">Your postcard is posted.</p>}
+      {justPosted && feed === 'for-you' && <p role="status" className="mb-3 rounded-xl bg-mist px-4 py-3 text-sm text-ink">Your postcard is posted.</p>}
       {justPosted && <AskForRating />}
-      {feed !== 'all' ? (
+      {feed === 'following' && !searchQuery && feedTrips.length === 0 ? (
         <div className="panel-dashed px-5 py-10 text-center">
-          <p className="font-[family-name:var(--font-playfair)] text-title text-ink">{feed === 'friends' ? 'Friends’ trips are coming soon.' : 'Expert recommendations are coming soon.'}</p>
-          <p className="mt-2 text-sm text-muted">For now, browse every trip in All.</p>
+          <p className="font-[family-name:var(--font-playfair)] text-title text-ink">No trips from people you follow yet.</p>
+          <p className="mt-2 text-sm text-muted">Follow friends and travelers to see their trips here.</p>
+          <Link href="/friends" className="btn btn-primary btn-sm mt-4">Find people</Link>
         </div>
       ) : itineraries.length === 0 ? (
         <div className="panel text-center py-20">
@@ -123,9 +151,10 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 sm:gap-5" aria-label="For You trips">
-          {feedTrips.map((it, index) => (
-            <ItineraryCard
+        <div className="flex flex-col gap-3 sm:gap-5" aria-label={feed === 'following' ? 'Following' : 'For You trips'}>
+          <FeedSeen />
+          {feedTrips.map((it, index) => (<Fragment key={it.id}>
+            <div data-feed-trip={it.id}><ItineraryCard
               key={it.id}
               fullWidth
               lazyPhoto={index > 1}
@@ -153,8 +182,9 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
               likeCount={it._count.likes} isLiked={it.likes.length > 0}
               commentCount={it._count.comments}
               social={social.get(it.id)}
-            />
-          ))}
+            /></div>
+            {rowAfter.has(index) && <FeedCollection collection={rowAfter.get(index)!} />}
+          </Fragment>))}
         </div>
       )}
 

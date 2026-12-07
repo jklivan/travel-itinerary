@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { auth } from '@/auth'
 import { cleanUpPhotos } from '@/lib/photoCleanup'
+import { prisma } from '@/lib/prisma'
 
 export const maxDuration = 300
 
@@ -18,6 +19,8 @@ export async function GET(req: NextRequest) {
     const confirm = cron ? undefined : Number(req.nextUrl.searchParams.get('erase') ?? NaN)
     const report = await cleanUpPhotos({ erase: cron, confirm })
     console.log('[photo-cleanup]', JSON.stringify({ ...report, examples: undefined }))
+    // The feed's "seen" records (lib/feedRanking only looks back 30 days) are cleared after 60.
+    if (cron) await prisma.feedEvent.deleteMany({ where: { kind: 'seen', createdAt: { lt: new Date(Date.now() - 60 * 86_400_000) } } }).catch(error => console.error('[photo-cleanup] feed events', error))
     return Response.json(report)
   } catch (error) {
     console.error('[photo-cleanup] failed', error)

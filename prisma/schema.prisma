@@ -36,6 +36,7 @@ model User {
   questionReplies   FriendQuestionReply[]
   planChats         PlanChat[]
   reminders         Reminder[]
+  feedEvents        FeedEvent[]
   placesSharedFrom  DestItem[]            @relation("PlaceSource")
   tripMemberships   TripMember[]          @relation("TripMemberUser")
   tripInvitesSent   TripMember[]          @relation("TripMemberInviter")
@@ -118,6 +119,7 @@ model Itinerary {
   notifications    Notification[]
   stories          Story[]
   planChats        PlanChat[]
+  feedEvents       FeedEvent[]
   placesCopiedFrom DestItem[]       @relation("PlaceSource")
   // Group trips: people invited to plan it together, and places someone deleted (restorable).
   members          TripMember[]
@@ -563,4 +565,20 @@ model Reminder {
 
   @@index([sentAt, sendAt])
   @@index([userId, sentAt])
+}
+
+// What someone did that tells the For You feed what they like (lib/feedRanking): a trip shown to them in the feed
+// ("seen"), opened, or shared, and destinations they searched ("search", with the term). Only used to order their own feed.
+model FeedEvent {
+  id          String     @id @default(cuid())
+  userId      String
+  itineraryId String?
+  kind        String     @db.VarChar(10)
+  term        String?    @db.VarChar(120)
+  createdAt   DateTime   @default(now())
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  itinerary   Itinerary? @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind, createdAt])
+  @@index([userId, itineraryId])
 }

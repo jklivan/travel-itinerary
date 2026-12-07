@@ -231,6 +231,9 @@ export default async function ItineraryPage({
   if (!it) notFound()
 
   const isOwn = session?.user?.id === it.user.id
+  // Opening someone's trip tells the For You feed what they like (lib/feedRanking).
+  const viewer = session?.user?.id
+  if (viewer && !isOwn) after(() => prisma.feedEvent.create({ data: { userId: viewer, itineraryId: it.id, kind: 'open' } }).then(() => {}, () => {}))
   // Transport the owner keeps private isn't shown to anyone else.
   if (!isOwn) for (const destination of it.destinations) destination.items = withoutPrivateTransport(destination.items)
   // A venue name can be stored as a destination when it was added from a story.

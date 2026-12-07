@@ -21,6 +21,8 @@ export default function SendTripButton({ tripId, title, className, iconClassName
     if (!result.path) { setNote(result.error ?? 'Could not make a link.'); return }
     const url = shareUrl(result.path)
     const text = `${title || 'A trip'} on Postcard`
+    // Sharing a trip tells the For You feed what they like (lib/feedRanking).
+    void fetch('/api/feed-events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'share', ids: [tripId] }) }).catch(() => {})
     if (navigator.share) { await navigator.share({ title: text, text, url }).catch(() => {}); return }
     try { await navigator.clipboard.writeText(url); setNote('Link copied') } catch { setNote(url) }
   }

@@ -293,6 +293,8 @@ async function ExploreResults({ params }: { params: ExploreParams }) {
   // ── Natural language search ────────────────────────────────────────────────
   if (q) {
     const [parsed, people] = await Promise.all([parseSearchQuery(q), peopleNamed(q, userId)])
+    // A place they searched tells the For You feed what they're interested in (lib/feedRanking).
+    if (userId && parsed.locationTerms.length) after(() => prisma.feedEvent.create({ data: { userId, kind: 'search', term: parsed.locationTerms.join(', ').toLowerCase().slice(0, 120) } }).then(() => {}, () => {}))
     const where: ItineraryWhereInput = {}
     if (parsed.postType) where.postType = parsed.postType
     if (parsed.audience) where.audience = parsed.audience
