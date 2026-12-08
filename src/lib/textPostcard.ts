@@ -13,6 +13,7 @@ import { startPlan } from '@/actions/planning'
 import { noteImported } from '@/lib/importNotice'
 import { notBlocked } from '@/lib/blockFilter'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
+import { canEdit } from '@/lib/tripAccess'
 import type { ImportedPlace } from '@/lib/planImport'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Prisma } from '@/generated/prisma/client'
@@ -171,7 +172,7 @@ type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendation
 // "just me and my husband" carry on the trip they're planning). About one of their trips (tripId): the planner gets that
 // trip's details for this message, still in the thread.
 async function plan(userId: string, from: string, text: string, origin: string, threadId: string, tripId?: string) {
-  const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } }) : null
+  const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { id: true } }) : null
   await trimHistory(threadId).catch(() => {})
   const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: threadId, message: text, ...(trip ? { tripId: trip.id } : {}) }) })
   const done = await actAs(userId, async () => {
@@ -238,7 +239,9 @@ const TEXT_TOOLS: Anthropic.Tool[] = [
 // their trips), or making the trip. When unsure it picks the planner. A follow-up within a few hours stays in the chat it
 // follows unless it's clearly something new.
 async function assist(userId: string, from: string, text: string, origin: string, newTrip: boolean, thread: Thread) {
-  const trips = await prisma.itinerary.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, title: true, visibility: true, startDate: true, datesFlexible: true, destinations: { select: { name: true } } } })
+  // Their own trips and the ones they plan with someone else (Derek texting about Jen's Snowmass trip).
+  const trips = await prisma.itinerary.findMany({ where: canEdit(userId), orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, userId: true, user: { select: { name: true } }, title: true, visibility: true, startDate: true, datesFlexible: true, destinations: { select: { name: true } } } })
+    .then(found => found.map(trip => ({ ...trip, with: trip.userId === userId ? null : trip.user.name })))
   const route = await routeText(text, thread, trips)
   log('route', JSON.stringify({ to: route.to, trip: !!route.tripId, new: route.newTopic }))
   if (route.to === 'make_trip') return makeTrip(userId, from, origin, thread, newTrip || route.newTopic)
@@ -250,14 +253,14 @@ async function assist(userId: string, from: string, text: string, origin: string
 const ROUTER_MODEL = 'claude-haiku-4-5-20251001'
 type Route = { to: 'lookup' | 'planner' | 'make_trip'; tripId: string | null; newTopic: boolean }
 
-async function routeText(text: string, thread: Thread, trips: { id: string; title: string; visibility: string; startDate: Date; datesFlexible: boolean; destinations: { name: string }[] }[]): Promise<Route> {
+async function routeText(text: string, thread: Thread, trips: { id: string; title: string; visibility: string; startDate: Date; datesFlexible: boolean; destinations: { name: string }[]; with: string | null }[]): Promise<Route> {
   const recent = recentLines(thread)
-  const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
+  const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.with ? `, planning with ${trip.with}` : ''}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
   const system = `Route a text message sent to Postcard, a travel app, to the right handler. Call route once.
 - lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere.
 - planner: everything else, and whenever unsure: any change to a trip (adding a place or a reservation, a forwarded booking, moving a place to another day or time, a second booking), planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
 - make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
-trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip"); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
+trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip") and only one of their trips fits (two Snowmass trips: null); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
 new_topic: true only when they clearly start something different from the conversation so far (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").
 
 Their trips:

@@ -17,20 +17,29 @@ const DAY = 86_400_000
 const iso = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null
 const TYPES = ['hotel', 'food_drink', 'activity', 'transport']
 
-type Trip = { id: string; title: string; visibility: string; datesFlexible: boolean; startDate: Date; durationDays: number | null }
-const tripSelect = { id: true, title: true, visibility: true, datesFlexible: true, startDate: true, durationDays: true } as const
+type Trip = { id: string; title: string; visibility: string; datesFlexible: boolean; startDate: Date; durationDays: number | null; userId: string; user: { name: string } }
+const tripSelect = { id: true, title: true, visibility: true, datesFlexible: true, startDate: true, durationDays: true, userId: true, user: { select: { name: true } } } as const
 
-// A trip by its id, or by words from its title or a place in it ("Snowmass"), soonest upcoming first.
-async function findTrip(userId: string, value: unknown): Promise<Trip | null> {
+// A trip by its id, or by words from its title or a place in it ("Snowmass"): theirs, or one they plan with someone.
+// Several match (their own Snowmass plan and the one they plan with Jen): asks which, never guesses. Only invited to
+// it, not joined yet: says to accept first (until then it isn't theirs to change).
+async function findTrip(userId: string, value: unknown): Promise<{ trip: Trip } | { error: string }> {
   const wanted = text(value, 160)
-  if (!wanted) return null
+  if (!wanted) return { error: 'Say which trip.' }
   const byId = await prisma.itinerary.findFirst({ where: { id: wanted, ...canEdit(userId) }, select: tripSelect })
-  if (byId) return byId
-  const matches = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), { OR: [{ title: { contains: wanted, mode: 'insensitive' } }, { destinations: { some: { name: { contains: wanted, mode: 'insensitive' } } } }] }] },
-    orderBy: { startDate: 'asc' }, take: 10, select: { ...tripSelect, endDate: true } })
+  if (byId) return { trip: byId }
+  const named = { OR: [{ id: wanted }, { title: { contains: wanted, mode: 'insensitive' as const } }, { destinations: { some: { name: { contains: wanted, mode: 'insensitive' as const } } } }] }
+  const matches = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), named] }, orderBy: { startDate: 'asc' }, take: 10, select: { ...tripSelect, endDate: true } })
   const today = Date.now() - DAY
-  return matches.find(trip => !trip.datesFlexible && trip.endDate.getTime() >= today) ?? matches[0] ?? null
+  const current = matches.filter(trip => trip.datesFlexible || trip.endDate.getTime() >= today)
+  const candidates = current.length ? current : matches
+  if (candidates.length === 1) return { trip: candidates[0] }
+  if (candidates.length > 1) return { error: `More than one trip matches "${wanted}": ${candidates.map(trip => `${describeTrip(trip, userId)} (trip id ${trip.id})`).join('; ')}. Ask them which one, then use its trip id.` }
+  const invited = await prisma.itinerary.findFirst({ where: { AND: [named, { members: { some: { userId, status: 'invited' } } }] }, select: { title: true, user: { select: { name: true } } } })
+  if (invited) return { error: `They're invited to ${invited.user.name}'s trip "${invited.title}" but haven't joined it yet, so they can't change it. Tell them to accept the invite in the Postcard app (My Trips), then text again.` }
+  return { error: 'No trip of theirs (or one they plan with someone) matches that. Ask which trip they mean.' }
 }
+const describeTrip = (trip: Trip, userId: string) => `"${trip.title}"${trip.userId === userId ? '' : ` (${trip.user.name}'s trip, planned together)`}${trip.datesFlexible ? '' : `, from ${iso(trip.startDate)}`}`
 
 const dayDate = (trip: Trip, day: number) => trip.datesFlexible ? null : new Date(trip.startDate.getTime() + (day - 1) * DAY)
 const tripUrl = (trip: Trip, origin: string) => `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`
@@ -55,12 +64,13 @@ export const tripPlaces: PlannerTool = {
   description: 'One of the traveler\'s trips (or one they plan with) with every place in it: its place_id, day, date and time, and any booking waiting for them to confirm a different day or time. Find the trip by its id or by words from its name or a place in it ("Snowmass"). Read this before changing a trip.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['trip'], properties: { trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' } } },
   async run(input, { userId, origin }) {
-    const trip = await findTrip(userId, input.trip)
-    if (!trip) return fail('No trip of theirs matches that. Ask which trip they mean.')
+    const found = await findTrip(userId, input.trip)
+    if ('error' in found) return fail(found.error)
+    const trip = found.trip
     const destinations = await prisma.destination.findMany({ where: { itineraryId: trip.id }, orderBy: { order: 'asc' }, select: { name: true,
       items: { where: { NOT: { tags: { has: '__option' } } }, orderBy: [{ dayIndex: 'asc' }, { order: 'asc' }], select: { id: true, name: true, type: true, dayIndex: true, time: true, notes: true, dateCheck: true } } } })
     return ok({
-      trip_id: trip.id, title: trip.title, url: tripUrl(trip, origin), days: trip.durationDays,
+      trip_id: trip.id, title: trip.title, ...(trip.userId === userId ? {} : { planned_with: trip.user.name }), url: tripUrl(trip, origin), days: trip.durationDays,
       dates: trip.datesFlexible ? null : { start: iso(trip.startDate), end: iso(dayDate(trip, trip.durationDays ?? 1)) },
       places: destinations.flatMap(destination => destination.items.map(item => ({ ...placeOf(trip, item), town: destination.name,
         ...(item.notes ? { notes: item.notes.slice(0, 300) } : {}), ...(item.dateCheck ? { booking_waiting_to_confirm: item.dateCheck } : {}) }))),
@@ -100,7 +110,7 @@ export const movePlace: PlannerTool = {
     })
     refresh(trip.id, userId)
     const after = { ...item, dayIndex: day ?? item.dayIndex, time: time ?? item.time }
-    return ok({ done: `Moved ${item.name}: was ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}, now ${dayLabel(trip, after.dayIndex)}${after.time ? ` at ${after.time}` : ''}.`, place: placeOf(trip, after), url: tripUrl(trip, origin) })
+    return ok({ done: `In ${describeTrip(trip, userId)}: moved ${item.name}, was ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}, now ${dayLabel(trip, after.dayIndex)}${after.time ? ` at ${after.time}` : ''}.`, place: placeOf(trip, after), url: tripUrl(trip, origin) })
   },
 }
 
@@ -135,7 +145,7 @@ export const addVisit: PlannerTool = {
       return created
     })
     refresh(trip.id, userId)
-    return ok({ done: `Added another visit to ${item.name} on ${dayLabel(trip, day)}${time ? ` at ${time}` : ''}. The one on ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''} is unchanged.`, place: placeOf(trip, copy), url: tripUrl(trip, origin) })
+    return ok({ done: `In ${describeTrip(trip, userId)}: added another visit to ${item.name} on ${dayLabel(trip, day)}${time ? ` at ${time}` : ''}. The one on ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''} is unchanged.`, place: placeOf(trip, copy), url: tripUrl(trip, origin) })
   },
 }
 
@@ -154,8 +164,9 @@ export const addPlace: PlannerTool = {
     notes: { type: 'string' },
   } },
   async run(input, { userId, origin }) {
-    const trip = await findTrip(userId, input.trip)
-    if (!trip) return fail('No trip of theirs matches that. Ask which trip they mean.')
+    const found = await findTrip(userId, input.trip)
+    if ('error' in found) return fail(found.error)
+    const trip = found.trip
     const name = text(input.name, 240), type = text(input.type, 20), city = text(input.city, 160)
     const day = input.day === undefined ? null : int(input.day, 1, 365), time = input.time === undefined ? null : hhmm(input.time)
     if (!name || !TYPES.includes(type) || !city) return fail('Give the place\'s name, type and city.')
@@ -178,6 +189,6 @@ export const addPlace: PlannerTool = {
       return ok({ not_added: `${name} matched ${merged ? `${merged.name}, already in the trip on ${dayLabel(trip, merged.dayIndex)}${merged.time ? ` at ${merged.time}` : ''} (place_id ${merged.id})` : 'a place already in the trip'}, so nothing new was added${merged?.dateCheck ? ' (the trip page will ask them which day is right)' : ''}. Use move_place or add_visit with that place_id if they want it on another day.` })
     }
     refresh(trip.id, userId)
-    return ok({ done: `Added ${created.name} on ${dayLabel(trip, created.dayIndex)}${created.time ? ` at ${created.time}` : ''}.`, place: placeOf(trip, created), url: tripUrl(trip, origin) })
+    return ok({ done: `In ${describeTrip(trip, userId)}: added ${created.name} on ${dayLabel(trip, created.dayIndex)}${created.time ? ` at ${created.time}` : ''}.`, place: placeOf(trip, created), url: tripUrl(trip, origin) })
   },
 }
