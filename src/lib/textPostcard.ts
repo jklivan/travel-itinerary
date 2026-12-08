@@ -97,10 +97,11 @@ type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendation
 // A question for the AI planner, answered by text. The same chat carries on for a few hours, so a reply to its question
 // ("July", "2 kids") continues it.
 // About one of their trips (tripId): carries on that trip's latest chat, as the chat on the trip page does.
-async function plan(userId: string, from: string, text: string, origin: string, tripId?: string, newTopic = false) {
+// chatId: carry on exactly this conversation (a reply to it).
+async function plan(userId: string, from: string, text: string, origin: string, tripId?: string, newTopic = false, chatId?: string) {
   const fresh = newTopic || /^(new|new trip|start over)\b/i.test(text)
   const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } }) : null
-  const recent = fresh ? null : trip ? await prisma.planChat.findFirst({ where: { userId, tripId: trip.id }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
+  const recent = fresh ? null : chatId ? { id: chatId } : trip ? await prisma.planChat.findFirst({ where: { userId, tripId: trip.id }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
     : await prisma.planChat.findFirst({ where: { userId, tripId: null, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
   const message = fresh ? text.replace(/^(new trip|new|start over)[\s:,.-]*/i, '') || text : text
   const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: recent?.id, message, ...(trip ? { tripId: trip.id } : {}) }) })
@@ -173,7 +174,10 @@ async function assist(userId: string, from: string, text: string, origin: string
   log('route', JSON.stringify({ to: route.to, trip: !!route.tripId, new: route.newTopic }))
   if (route.to === 'make_trip') return makeTrip(userId, from, origin, newTrip || route.newTopic)
   if (route.to === 'lookup') return lookup(userId, from, text, origin)
-  // The planner: the trip the router named, else (a follow-up) the trip the active chat is about.
+  // A reply in a conversation from the last half hour carries on that same conversation, whatever trip the router
+  // guessed: "August, Sept or October" after Lake Powell went to their Ischia trip's chat and lost Lake Powell.
+  if (active && !route.newTopic && Date.now() - active.updatedAt.getTime() < 30 * 60_000) return plan(userId, from, text, origin, active.tripId ?? undefined, false, active.id)
+  // Otherwise: the trip the router named, else (a later follow-up) the trip the active chat is about.
   const tripId = route.tripId ?? (route.newTopic ? undefined : active?.tripId ?? undefined)
   return plan(userId, from, text, origin, tripId, route.newTopic && !route.tripId)
 }
@@ -189,7 +193,7 @@ async function routeText(text: string, active: Awaited<ReturnType<typeof recentC
 - lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere, or adding named places to a trip they name.
 - planner: everything else, and whenever unsure: planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
 - make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
-trip_id: the trip the text is about, from their trips below, if it names or clearly means one; otherwise null.
+trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip"); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
 new_topic: true only when they clearly start something different from the active conversation (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").
 
 Their trips:
