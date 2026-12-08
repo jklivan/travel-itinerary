@@ -14,7 +14,7 @@ import { stillImporting } from '@/lib/importing'
 export const metadata: Metadata = { title: 'My Trips — Postcard' }
 
 const tripSelect = {
-  id: true, title: true, isPlan: true, publishedAt: true, coverPhoto: true, coverFocus: true, startDate: true, endDate: true, datesFlexible: true, importingSince: true,
+  id: true, title: true, isPlan: true, publishedAt: true, createdAt: true, coverPhoto: true, coverFocus: true, startDate: true, endDate: true, datesFlexible: true, importingSince: true,
   // Group trips: who started it and who's invited or joined.
   userId: true, user: { select: { name: true, image: true } },
   members: { where: { userId: { not: null }, status: { in: ['invited', 'joined'] } }, orderBy: { createdAt: 'asc' as const }, select: { status: true, user: { select: { name: true, image: true } } } },
@@ -55,8 +55,13 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
   const isPast = (trip: Trip) => trip.datesFlexible ? trip.publishedAt !== null : trip.endDate.toISOString().slice(0, 10) < today
   const items = (trip: Trip) => trip.destinations.flatMap(d => d.items)
   const readyToPost = (trip: Trip) => items(trip).some(item => item.rating) && (trip.photos.some(photo => !photo.isStock) || items(trip).some(item => item.photoUrl || item.photoUrls.length))
-  const privateTrips = plans.filter(trip => isPast(trip) === past)
-  const postedTrips = postcards.filter(trip => isPast(trip) === past)
+  // In trip date order: Upcoming soonest first, then trips without dates (newest added first); Past most recent first,
+  // a trip without dates going by when it was added.
+  const when = (trip: Trip) => (trip.datesFlexible ? trip.createdAt : trip.startDate).getTime()
+  const inOrder = (trips: Trip[]) => past ? [...trips].sort((a, b) => when(b) - when(a))
+    : [...trips].sort((a, b) => Number(a.datesFlexible) - Number(b.datesFlexible) || (a.datesFlexible ? b.createdAt.getTime() - a.createdAt.getTime() : a.startDate.getTime() - b.startDate.getTime()))
+  const privateTrips = inOrder(plans.filter(trip => isPast(trip) === past))
+  const postedTrips = inOrder(postcards.filter(trip => isPast(trip) === past))
   const upcomingCount = plans.filter(trip => !isPast(trip)).length + postcards.filter(trip => !isPast(trip)).length
   const pastCount = plans.length + postcards.length - upcomingCount
   const cover = (trip: Trip) => ({ saved: savedCover(trip), focus: trip.coverPhoto ? trip.coverFocus : null, itemId: trip.destinations.flatMap(d => d.items).find(item => item.type !== 'transport')?.id ?? null, stock: stock.get(trip.id) ?? null })
