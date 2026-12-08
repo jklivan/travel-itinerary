@@ -16,6 +16,15 @@ export default async function AdminPage() {
   }
 
   // Accounts whose name is really a link (spam bots): narrowed in the database, then checked properly here.
+  // Who has linked a phone for Text Postcard, newest first, with how much they've texted (their text thread).
+  const texters = await prisma.user.findMany({ where: { phone: { not: null } }, orderBy: { phoneVerifiedAt: 'desc' }, take: 200,
+    select: { id: true, name: true, phone: true, phoneVerifiedAt: true, planChats: { where: { channel: 'text' }, take: 1, select: { turns: true, updatedAt: true } } } })
+  const textRows = texters.map(user => {
+    const thread = user.planChats[0]
+    const texts = Array.isArray(thread?.turns) ? (thread.turns as { role?: string }[]).filter(turn => turn.role === 'user').length : 0
+    return { id: user.id, name: user.name, phone: `…${(user.phone ?? '').slice(-4)}`, linked: user.phoneVerifiedAt?.toISOString().slice(0, 10) ?? '', texts, last: texts && thread ? thread.updatedAt.toISOString().slice(0, 10) : '' }
+  })
+
   const spam = (await prisma.user.findMany({ where: { OR: SPAM_NAME_HINTS.map(hint => ({ name: { contains: hint, mode: 'insensitive' as const } })) }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, createdAt: true } }))
     .filter(user => looksLikeSpamName(user.name)).map(user => ({ id: user.id, name: user.name, joined: user.createdAt.toISOString().slice(0, 10) }))
 
@@ -96,6 +105,16 @@ export default async function AdminPage() {
       <AdminReports />
 
       <PlaceIdBackfill />
+      <section className="panel mb-6 p-5">
+        <h2 className="type-label text-ink">Texting</h2>
+        <p className="mt-1 text-sm text-muted">{textRows.length} {textRows.length === 1 ? 'person has' : 'people have'} linked a phone. Texts counted since one-conversation texting started (12/8).</p>
+        {textRows.length > 0 && <table className="mt-3 w-full text-left text-sm">
+          <thead><tr className="text-xs text-muted"><th className="py-1 font-medium">Name</th><th className="py-1 font-medium">Phone</th><th className="py-1 font-medium">Linked</th><th className="py-1 font-medium">Texts</th><th className="py-1 font-medium">Last</th></tr></thead>
+          <tbody>{textRows.map(row => <tr key={row.id} className="border-t border-line-soft">
+            <td className="py-1.5"><a href={`/user/${row.id}`} className="text-ink">{row.name}</a></td><td className="py-1.5 text-muted">{row.phone}</td><td className="py-1.5 text-muted">{row.linked}</td><td className="py-1.5">{row.texts}</td><td className="py-1.5 text-muted">{row.last}</td>
+          </tr>)}</tbody>
+        </table>}
+      </section>
       <SpamAccounts accounts={spam} />
       <EmailListSync />
 
