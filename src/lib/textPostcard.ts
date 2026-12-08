@@ -97,7 +97,18 @@ async function answer(userId: string, from: string, text: string, event: Incomin
   const user = { id: userId }
   // "Make a new one" (with a file, or after the planner's plan): never into an existing trip.
   const newTrip = /\b(new|separate|another|different)\b[^.?!]{0,20}\b(trip|itinerary|one|plan)\b/i.test(text)
-  if (event.media_url) return importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip)
+  if (event.media_url) {
+    // A forwarded link (an OpenTable booking) comes with its preview card as attachments, iMessage's
+    // .pluginPayloadAttachment files, with nothing in them to read: Jen got "I can read screenshots…" once per part.
+    // The words sent with it are answered like any text, and a preview part on its own is skipped quietly.
+    const preview = /pluginPayloadAttachment/i.test(event.media_url)
+    const unreadable = preview ? 'preview' : await importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip)
+    if (!unreadable) return
+    if (!text) {
+      if (unreadable === 'preview') return void log('skipped a link preview')
+      return void reply(from, 'I can read screenshots, photos and PDFs. Send one of those, or paste the text.')
+    }
+  }
   if (!text) return
   // A pasted itinerary or list of places (long, or several lines) is imported; anything else is a question for the planner.
   if (text.length > 280 || text.split('\n').filter(line => line.trim()).length >= 4) {
@@ -121,7 +132,9 @@ async function linkPhone(from: string, code: string) {
 }
 
 // A photo, screenshot or PDF sent by text: read like an attachment emailed to their Postcard address.
-async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean) {
+// Returns 'unreadable' for a file it can't read (not a photo, screenshot or PDF), or 'preview' for what looks like a
+// link's preview part (no type, or plain bytes), for answer() to decide; otherwise it replies itself.
+async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean): Promise<'unreadable' | 'preview' | void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null)
   const type = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const buffer = response?.ok ? Buffer.from(await response.arrayBuffer()) : null
@@ -130,7 +143,7 @@ async function importMedia(userId: string, from: string, url: string, handle: st
   const part = type.includes('pdf') ? await extractFromPdfBuffer(buffer, 'text.pdf', prompt)
     : /^image\/(jpeg|png|webp|gif|heic)$/.test(type) ? await extractFromImageBase64(buffer.toString('base64'), type === 'image/heic' ? 'image/jpeg' : type, prompt)
     : null
-  if (!part) return void reply(from, 'I can read screenshots, photos and PDFs. Send one of those, or paste the text.')
+  if (!part) return !type || type === 'application/octet-stream' ? 'preview' : 'unreadable'
   if (!await importParts(userId, from, [part], handle, origin, newTrip)) await reply(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
 }
 
@@ -150,7 +163,9 @@ async function importParts(userId: string, from: string, parts: ExtractedItinera
   return true
 }
 
-type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendations: { name: string; type: string }[]; ask?: { question: string; options: string[] } }
+type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendations: { name: string; type: string }[]; ask?: { question: string; options: string[] }
+  // What the planner actually changed in their trips (api/testplan/chat), with each trip's link.
+  changed?: { text: string; url: string }[] }
 
 // A question for the AI planner, answered by text, in their text thread, so it knows everything said so far ("July",
 // "just me and my husband" carry on the trip they're planning). About one of their trips (tripId): the planner gets that
@@ -193,6 +208,8 @@ function plannerText(done: PlannerDone, origin: string, tripId?: string) {
     return names.length ? `${label}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : ''
   }).filter(Boolean)
   const options = done.ask?.options?.length ? `(${done.ask.options.join(' · ')})` : ''
+  // It changed their trip: the trip's link, not suggestions to "add them" (they're already in).
+  if (done.changed?.length) return [reply, options, [...new Set(done.changed.map(change => change.url).filter(Boolean))].join('\n')].filter(Boolean).join('\n\n').slice(0, 2900)
   return [
     reply,
     options,
@@ -206,7 +223,7 @@ const ASSISTANT_MODEL = 'claude-sonnet-5-5'
 
 // Tools the texting assistant has besides the connector's read-only ones: friends' trips, the planner, and making the trip.
 const TEXT_TOOLS: Anthropic.Tool[] = [
-  ...TOOLS.filter(tool => ['friends_picks', 'list_trips', 'get_trip', 'add_places'].includes(tool.name))
+  ...TOOLS.filter(tool => ['friends_picks', 'list_trips', 'get_trip'].includes(tool.name))
     .map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool.InputSchema })),
   { name: 'friend_trips', description: 'Trips the person’s friends (people they follow) have posted, newest first, with destinations, dates and a link. Filter by the friend’s name, a destination, or both.',
     input_schema: { type: 'object', properties: { friend: { type: 'string', description: 'Part of the friend’s name, e.g. "Ali".' }, destination: { type: 'string', description: 'Town, region or country.' } } } },
@@ -237,8 +254,8 @@ async function routeText(text: string, thread: Thread, trips: { id: string; titl
   const recent = recentLines(thread)
   const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
   const system = `Route a text message sent to Postcard, a travel app, to the right handler. Call route once.
-- lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere, or adding named places to a trip they name.
-- planner: everything else, and whenever unsure: planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
+- lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere.
+- planner: everything else, and whenever unsure: any change to a trip (adding a place or a reservation, a forwarded booking, moving a place to another day or time, a second booking), planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
 - make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
 trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip"); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
 new_topic: true only when they clearly start something different from the conversation so far (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").
@@ -269,7 +286,7 @@ ${recent || '(nothing yet)'}`
 async function lookup(userId: string, from: string, text: string, origin: string, thread: Thread) {
   const recent = recentLines(thread)
   const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
-Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add specific places to one of their private plans, use add_places.${recent ? `\n\nThe conversation so far (latest last), which this text continues:\n${recent}` : ''}`
+Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add, move or change places in a trip, call plan_trip (the planner makes the change).${recent ? `\n\nThe conversation so far (latest last), which this text continues:\n${recent}` : ''}`
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
   try {
     for (let round = 0; round < 5; round++) {

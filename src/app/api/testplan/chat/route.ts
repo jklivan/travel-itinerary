@@ -22,7 +22,11 @@ const client = new Anthropic()
 // The planner's lookups in the chat (lib/planner). Friends' places and the traveler's own trips are already in the
 // travel data.
 const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
+// Changing a trip (lib/planner/tools/tripEdits): only in the person's text thread, where a text like "add our Toro
+// reservation Monday at 6:15" is an instruction, not a planning question.
+const EDIT_TOOLS = ['trip_places', 'move_place', 'add_visit', 'add_place']
 const STATUS: Record<string, string> = {
+  trip_places: 'Reading your trip…', move_place: 'Updating your trip…', add_visit: 'Updating your trip…', add_place: 'Updating your trip…',
   search_places: 'Searching for places…', place_details: 'Checking place details…', opening_hours: 'Checking opening hours…',
   travel_time: 'Working out travel times…', weather: 'Checking the weather…', hotel_prices: 'Checking live hotel prices…',
   local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…', read_chat: 'Reading your earlier chat…', set_reminder: 'Setting your reminder…', list_reminders: 'Checking your reminders…', cancel_reminder: 'Cancelling the reminder…',
@@ -250,6 +254,8 @@ export async function POST(request: Request) {
       if (allowed && earlier.length) allowed.add('read_chat')
       // Likewise reminders, when they ask for one (or say yes to the offer of one).
       if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
+      const texting = chat?.channel === 'text'
+      if (allowed && texting) for (const tool of EDIT_TOOLS) allowed.add(tool)
       // The weather it needs is fetched here straight away, rather than costing the planner a round of lookups.
       let weatherNote = ''
       if (route?.weather && allowed?.has('weather')) {
@@ -258,6 +264,7 @@ export async function POST(request: Request) {
       }
       console.info('[planner] route', JSON.stringify({ lookups: route?.lookups ?? 'all', opener: !!lead, weather: !!weatherNote, seconds: Math.round((Date.now() - routeStarted) / 100) / 10 }))
       const notes = [
+        texting && `<editing_trips>You can change their trips here: read the trip with trip_places (by its id or name${trip ? `; this text is about ${tripId}` : ''}), then move_place (another day or time), add_visit (a second booking at a place already in the trip, keeping the first) or add_place (a new place on a day at a time). When they clearly ask for a change, make it without asking first. Tell them only what the tools' results say happened: if a result says not_added or fails, say plainly what didn't change and why. Never say you moved, added or set something you didn't. When you're only changing their trip, return no recommendations. Here addToTrip does nothing (always false): make changes with the tools.</editing_trips>`,
         lead && `<already_shown>Your reply's opening sentence is already on their screen: "${route!.opener}". Carry straight on from it: don't greet them again or repeat it.</already_shown>`,
         weatherNote,
         allowed && (allowed.size
@@ -281,6 +288,7 @@ export async function POST(request: Request) {
         ? { ...rec, name: status.renamed, why: `Now ${status.renamed} (formerly ${rec.name}). ${rec.why}` } : rec
       let liveRound = 0
       const started = Date.now()
+      const changed: { text: string; url: string }[] = []
       let lookups = 0, enough = allowed?.size === 0
       for (let round = 0; ; round++) {
         liveRound = round
@@ -295,7 +303,7 @@ export async function POST(request: Request) {
             // After the cached blocks, so the date changing each day doesn't undo the cache.
             { type: 'text', text: `Today is ${new Date().toISOString().slice(0, 10)}.` },
           ],
-          tools: [...anthropicTools({ only: CHAT_TOOLS }), ...WEB_TOOLS],
+          tools: [...anthropicTools(texting ? { only: [...CHAT_TOOLS, ...EDIT_TOOLS], writes: true } : { only: CHAT_TOOLS }), ...WEB_TOOLS],
           // Out of rounds, lookups or time: answer with what's been found.
           ...(enough ? { tool_choice: { type: 'none' as const } } : {}),
           messages: [...history, ...turns],
@@ -342,7 +350,9 @@ export async function POST(request: Request) {
           lookups++
           const result = lookups > MAX_LOOKUPS ? { content: 'That’s enough lookups for this answer. Answer with what you have.', isError: true }
             : allowed && !allowed.has(call.name) ? { content: 'Not needed for this answer: answer from what you know.', isError: true }
-            : await runPlannerTool(call.name, call.input, { userId: owner, tripId: trip ? tripId : null, origin })
+            : await runPlannerTool(call.name, call.input, { userId: owner, tripId: trip ? tripId : null, origin }, { writes: texting && EDIT_TOOLS.includes(call.name) })
+          // What actually changed, for the text (lib/textPostcard): only what a tool did, never what the reply says.
+          if (!result.isError && EDIT_TOOLS.includes(call.name)) { const done = (() => { try { return JSON.parse(result.content) as { done?: string; url?: string } } catch { return null } })(); if (done?.done) changed.push({ text: done.done, url: done.url ?? '' }) }
           if (result.isError) console.warn('[planner] tool error', call.name, result.content.slice(0, 300))
           return { type: 'tool_result' as const, tool_use_id: call.id, content: result.content, ...(result.isError ? { is_error: true } : {}) }
         }))
@@ -385,7 +395,7 @@ export async function POST(request: Request) {
       // The turns as saved now (descriptions may have been added to earlier cards since this started).
       const latest = await prisma.planChat.findUnique({ where: { id: activeChatId }, select: { turns: true } })
       const saved = await prisma.planChat.update({ where: { id: activeChatId }, data: { history: nextHistory, turns: [...((latest?.turns ?? chat?.turns ?? []) as Prisma.JsonArray), ...newTurns] as Prisma.InputJsonValue, ...(trip && !chat?.tripId && chat?.channel !== 'text' ? { tripId } : {}) }, select: { id: true } })
-      emit({ type: 'done', chatId: saved.id, reply: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(parsed.addToTrip === true ? { addToTrip: true } : {}) })
+      emit({ type: 'done', chatId: saved.id, reply: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(parsed.addToTrip === true ? { addToTrip: true } : {}), ...(changed.length ? { changed } : {}) })
     } catch (error) {
       if (error instanceof Anthropic.RateLimitError) return emit({ type: 'error', error: 'Postcard is busy. Try again in a moment.' })
       if (error instanceof Anthropic.APIError) console.error('[testplan] Claude API error', error.status, error.message)
