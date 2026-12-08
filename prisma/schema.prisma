@@ -460,12 +460,16 @@ model PlanChat {
   tripId    String?
   history   Json       @default("[]")
   turns     Json       @default("[]")
+  // "text": the person's Text Postcard thread, one ongoing conversation that every text goes into (lib/textPostcard);
+  // never tied to a trip. Empty for chats in the app.
+  channel   String?    @db.VarChar(10)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   trip      Itinerary? @relation(fields: [tripId], references: [id], onDelete: SetNull)
 
   @@index([userId, tripId, updatedAt])
+  @@index([userId, channel])
 }
 
 // Someone flagging content or a person as objectionable (App Store guideline 1.2). Reviewed on the admin page.

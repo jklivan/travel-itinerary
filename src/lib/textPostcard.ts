@@ -14,18 +14,70 @@ import { noteImported } from '@/lib/importNotice'
 import { notBlocked } from '@/lib/blockFilter'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import type { ImportedPlace } from '@/lib/planImport'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { Prisma } from '@/generated/prisma/client'
 
 // A text to Postcard's number (Sendblue's webhook, api/sendblue). LINK and a code from Settings links the number to an
 // account. After that, a forwarded booking, screenshot or list of places is imported like an email to their Postcard
 // address, and anything else goes to a small texting assistant (assist): it looks up their trips and friends' trips
 // itself (the connector's tools, lib/mcpTools), hands planning to the AI planner (whose answer comes back by text), and
 // makes the trip from the planner's latest plan when they say so ("add them").
+//
+// Every text and every reply goes into one ongoing conversation per person, their text thread (a PlanChat with channel
+// "text"): the planner carries it on, and lookups, imports and trips made are added to it, so whoever answers next knows
+// everything said so far.
 export type IncomingText = { from_number?: string; content?: string; media_url?: string; is_outbound?: boolean; message_handle?: string; group_id?: string }
 
 const log = (...parts: unknown[]) => console.log('[text]', ...parts)
-// A planner chat carries on from text to text for this long; after that (or after "new trip") a text starts a new one.
-const CHAT_HOURS = 6
+// How much of the thread the planner gets back each time (it grows forever otherwise): the latest messages.
+const HISTORY_KEEP = 40
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024
+
+type SavedTurn = { role: string; text?: string; title?: string; tripDays?: number; tripDates?: { start: string; end: string }; madeTripId?: string
+  recommendations?: { name: string; type: string; why: string; destination: string; country: string | null; day: number | null; friendName: string }[] }
+type Thread = { id: string; turns: SavedTurn[] }
+
+// The person's text thread: one ongoing conversation, made the first time they text.
+async function textThread(userId: string): Promise<Thread> {
+  const found = await prisma.planChat.findFirst({ where: { userId, channel: 'text' }, orderBy: { createdAt: 'asc' }, select: { id: true, turns: true } })
+    ?? await prisma.planChat.create({ data: { userId, channel: 'text', history: [], turns: [] }, select: { id: true, turns: true } })
+  return { id: found.id, turns: Array.isArray(found.turns) ? found.turns as SavedTurn[] : [] }
+}
+
+// The latest back-and-forth in the thread, as lines, for the router and the lookup assistant.
+const recentLines = (thread: Thread, count = 10) => thread.turns.filter(turn => (turn.role === 'user' || turn.role === 'assistant') && turn.text)
+  .slice(-count).map(turn => `${turn.role === 'user' ? 'Them' : 'Postcard'}: ${turn.text!.slice(0, 500)}`).join('\n')
+
+// A text and its reply, when someone other than the planner answered it (a lookup, an import, a trip made): added to
+// the thread so the planner knows it happened.
+async function appendExchange(threadId: string, userText: string, reply: string, extra: Partial<SavedTurn> = {}) {
+  const chat = await prisma.planChat.findUnique({ where: { id: threadId }, select: { turns: true, history: true } })
+  if (!chat) return
+  const turns = [...(chat.turns as Prisma.JsonArray), { role: 'user', text: userText }, { role: 'assistant', text: reply, recommendations: [], ...extra }]
+  const history = [...(chat.history as Prisma.JsonArray), { role: 'user', content: userText }, { role: 'assistant', content: reply }]
+  await prisma.planChat.update({ where: { id: threadId }, data: { turns: turns as Prisma.InputJsonValue, history: history as Prisma.InputJsonValue } })
+}
+
+// Keeps the planner's copy of the thread to its latest messages, starting at one of their plain messages (never in the
+// middle of a lookup, whose request and result must stay together). What the app shows (turns) is kept in full.
+async function trimHistory(threadId: string) {
+  const chat = await prisma.planChat.findUnique({ where: { id: threadId }, select: { history: true } })
+  const history = (chat?.history ?? []) as { role: string; content: unknown }[]
+  if (history.length <= HISTORY_KEEP) return
+  const plain = (message: { role: string; content: unknown }) => message.role === 'user' && (typeof message.content === 'string' || (Array.isArray(message.content) && !message.content.some(block => (block as { type?: string })?.type === 'tool_result')))
+  let start = history.length - HISTORY_KEEP
+  while (start < history.length && !plain(history[start])) start++
+  if (start < history.length) await prisma.planChat.update({ where: { id: threadId }, data: { history: history.slice(start) as Prisma.InputJsonValue } })
+}
+
+// The text being answered and its thread, for reply(): every reply sent (except the planner's own, which it saves
+// itself) goes into the thread with the text it answers.
+const current = new AsyncLocalStorage<{ threadId: string; userText: string }>()
+async function reply(to: string, out: string, extra: Partial<SavedTurn> = {}) {
+  await sendText(to, out)
+  const context = current.getStore()
+  if (context) await appendExchange(context.threadId, context.userText, out, extra).catch(error => log('thread append failed', error instanceof Error ? error.message : error))
+}
 
 export async function handleText(event: IncomingText, origin: string) {
   if (event.is_outbound || event.group_id) return
@@ -37,6 +89,12 @@ export async function handleText(event: IncomingText, origin: string) {
   const user = await prisma.user.findUnique({ where: { phone: from }, select: { id: true } })
   if (!user) return void sendText(from, `Hi, this is Postcard! To plan trips by text, link this number first: in the Postcard app, open Settings, then Text Postcard. New to Postcard? ${origin}`)
   void sendTyping(from)
+  const thread = await textThread(user.id)
+  return current.run({ threadId: thread.id, userText: text || 'Sent a photo or file' }, () => answer(user.id, from, text, event, origin, thread))
+}
+
+async function answer(userId: string, from: string, text: string, event: IncomingText, origin: string, thread: Thread) {
+  const user = { id: userId }
   // "Make a new one" (with a file, or after the planner's plan): never into an existing trip.
   const newTrip = /\b(new|separate|another|different)\b[^.?!]{0,20}\b(trip|itinerary|one|plan)\b/i.test(text)
   if (event.media_url) return importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip)
@@ -46,7 +104,7 @@ export async function handleText(event: IncomingText, origin: string) {
     const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip)
     if (imported) return
   }
-  return assist(user.id, from, text, origin, newTrip)
+  return assist(user.id, from, text, origin, newTrip, thread)
 }
 
 async function linkPhone(from: string, code: string) {
@@ -67,22 +125,22 @@ async function importMedia(userId: string, from: string, url: string, handle: st
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null)
   const type = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const buffer = response?.ok ? Buffer.from(await response.arrayBuffer()) : null
-  if (!buffer || buffer.length > MAX_MEDIA_BYTES) return void sendText(from, 'I couldn’t open that file. Try a screenshot or a PDF under 20 MB.')
+  if (!buffer || buffer.length > MAX_MEDIA_BYTES) return void reply(from, 'I couldn’t open that file. Try a screenshot or a PDF under 20 MB.')
   const prompt = extractPrompt(true, [])
   const part = type.includes('pdf') ? await extractFromPdfBuffer(buffer, 'text.pdf', prompt)
     : /^image\/(jpeg|png|webp|gif|heic)$/.test(type) ? await extractFromImageBase64(buffer.toString('base64'), type === 'image/heic' ? 'image/jpeg' : type, prompt)
     : null
-  if (!part) return void sendText(from, 'I can read screenshots, photos and PDFs. Send one of those, or paste the text.')
-  if (!await importParts(userId, from, [part], handle, origin, newTrip)) await sendText(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
+  if (!part) return void reply(from, 'I can read screenshots, photos and PDFs. Send one of those, or paste the text.')
+  if (!await importParts(userId, from, [part], handle, origin, newTrip)) await reply(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
 }
 
 async function importParts(userId: string, from: string, parts: ExtractedItinerary[], handle: string, origin: string, newTrip = false) {
   const places = parts.flatMap(part => importedPlaces(part)).slice(0, 200)
   if (!places.length) return false
   const result = await importForUser(userId, parts, places, stableId(handle, 'text'), { newTrip })
-  if (!result) { await sendText(from, 'Something went wrong adding those places. Please try again in a moment.'); return true }
+  if (!result) { await reply(from, 'Something went wrong adding those places. Please try again in a moment.'); return true }
   const { plan, created, checks, refs } = result
-  await sendText(from, [
+  await reply(from, [
     `Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to ${created ? 'a new private trip, ' : ''}“${plan.title}”.`,
     checks.length ? `${checks.join(', ')} ${checks.length === 1 ? 'is' : 'are'} booked for a different day or time than your trip has; open it to choose which is right.` : '',
     `${origin}/plan/${plan.id}`,
@@ -94,17 +152,13 @@ async function importParts(userId: string, from: string, parts: ExtractedItinera
 
 type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendations: { name: string; type: string }[]; ask?: { question: string; options: string[] } }
 
-// A question for the AI planner, answered by text. The same chat carries on for a few hours, so a reply to its question
-// ("July", "2 kids") continues it.
-// About one of their trips (tripId): carries on that trip's latest chat, as the chat on the trip page does.
-// chatId: carry on exactly this conversation (a reply to it).
-async function plan(userId: string, from: string, text: string, origin: string, tripId?: string, newTopic = false, chatId?: string) {
-  const fresh = newTopic || /^(new|new trip|start over)\b/i.test(text)
+// A question for the AI planner, answered by text, in their text thread, so it knows everything said so far ("July",
+// "just me and my husband" carry on the trip they're planning). About one of their trips (tripId): the planner gets that
+// trip's details for this message, still in the thread.
+async function plan(userId: string, from: string, text: string, origin: string, threadId: string, tripId?: string) {
   const trip = tripId ? await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } }) : null
-  const recent = fresh ? null : chatId ? { id: chatId } : trip ? await prisma.planChat.findFirst({ where: { userId, tripId: trip.id }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
-    : await prisma.planChat.findFirst({ where: { userId, tripId: null, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true } })
-  const message = fresh ? text.replace(/^(new trip|new|start over)[\s:,.-]*/i, '') || text : text
-  const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: recent?.id, message, ...(trip ? { tripId: trip.id } : {}) }) })
+  await trimHistory(threadId).catch(() => {})
+  const request = new Request(`${origin}/api/testplan/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chatId: threadId, message: text, ...(trip ? { tripId: trip.id } : {}) }) })
   const done = await actAs(userId, async () => {
     const response = await askPlanner(request)
     if (!response.ok || !response.body) return null
@@ -125,7 +179,8 @@ async function plan(userId: string, from: string, text: string, origin: string, 
     }
     return last
   }).catch(error => { log('planner failed', error instanceof Error ? error.message : error); return null })
-  if (done?.type !== 'done') return void sendText(from, (done as { error?: string } | null)?.error ?? 'Postcard couldn’t answer right now. Please try again.')
+  if (done?.type !== 'done') return void reply(from, (done as { error?: string } | null)?.error ?? 'Postcard couldn’t answer right now. Please try again.')
+  // The planner saved its answer in the thread itself.
   await sendText(from, plannerText(done as PlannerDone, origin, trip?.id))
 }
 
@@ -165,41 +220,34 @@ const TEXT_TOOLS: Anthropic.Tool[] = [
 // with the connector's tools), the AI planner (the same setup as Plan with AI, in the trip's chat when it's about one of
 // their trips), or making the trip. When unsure it picks the planner. A follow-up within a few hours stays in the chat it
 // follows unless it's clearly something new.
-async function assist(userId: string, from: string, text: string, origin: string, newTrip = false) {
-  const [active, trips] = await Promise.all([
-    recentChat(userId),
-    prisma.itinerary.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, title: true, visibility: true, startDate: true, datesFlexible: true, destinations: { select: { name: true } } } }),
-  ])
-  const route = await routeText(text, active, trips)
+async function assist(userId: string, from: string, text: string, origin: string, newTrip: boolean, thread: Thread) {
+  const trips = await prisma.itinerary.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, title: true, visibility: true, startDate: true, datesFlexible: true, destinations: { select: { name: true } } } })
+  const route = await routeText(text, thread, trips)
   log('route', JSON.stringify({ to: route.to, trip: !!route.tripId, new: route.newTopic }))
-  if (route.to === 'make_trip') return makeTrip(userId, from, origin, newTrip || route.newTopic)
-  if (route.to === 'lookup') return lookup(userId, from, text, origin)
-  // A reply in a conversation from the last half hour carries on that same conversation, whatever trip the router
-  // guessed: "August, Sept or October" after Lake Powell went to their Ischia trip's chat and lost Lake Powell.
-  if (active && !route.newTopic && Date.now() - active.updatedAt.getTime() < 30 * 60_000) return plan(userId, from, text, origin, active.tripId ?? undefined, false, active.id)
-  // Otherwise: the trip the router named, else (a later follow-up) the trip the active chat is about.
-  const tripId = route.tripId ?? (route.newTopic ? undefined : active?.tripId ?? undefined)
-  return plan(userId, from, text, origin, tripId, route.newTopic && !route.tripId)
+  if (route.to === 'make_trip') return makeTrip(userId, from, origin, thread, newTrip || route.newTopic)
+  if (route.to === 'lookup') return lookup(userId, from, text, origin, thread)
+  // The planner, in the thread; with the trip's details when the text names one of their trips.
+  return plan(userId, from, text, origin, thread.id, route.tripId ?? undefined)
 }
 
 const ROUTER_MODEL = 'claude-haiku-4-5-20251001'
 type Route = { to: 'lookup' | 'planner' | 'make_trip'; tripId: string | null; newTopic: boolean }
 
-async function routeText(text: string, active: Awaited<ReturnType<typeof recentChat>>, trips: { id: string; title: string; visibility: string; startDate: Date; datesFlexible: boolean; destinations: { name: string }[] }[]): Promise<Route> {
-  const last = active ? lastAssistantTurn(active.turns) : null
-  const activeTrip = active?.tripId ? trips.find(trip => trip.id === active.tripId) : null
+async function routeText(text: string, thread: Thread, trips: { id: string; title: string; visibility: string; startDate: Date; datesFlexible: boolean; destinations: { name: string }[] }[]): Promise<Route> {
+  const recent = recentLines(thread)
   const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
   const system = `Route a text message sent to Postcard, a travel app, to the right handler. Call route once.
 - lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere, or adding named places to a trip they name.
 - planner: everything else, and whenever unsure: planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
 - make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
 trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip"); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
-new_topic: true only when they clearly start something different from the active conversation (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").
+new_topic: true only when they clearly start something different from the conversation so far (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").
 
 Their trips:
 ${tripList || '(none)'}
 
-Active conversation: ${active && last ? `${Math.round((Date.now() - active.updatedAt.getTime()) / 60000)} minutes ago, ${activeTrip ? `about the trip ${activeTrip.id} (${activeTrip.title})` : 'not tied to a trip'}. The planner's last message: ${last.text.slice(0, 600)}` : 'none in the last few hours.'}`
+The conversation so far (latest last), which this text continues:
+${recent || '(nothing yet)'}`
   try {
     const response = await client.messages.create({ model: ROUTER_MODEL, max_tokens: 200, system, messages: [{ role: 'user', content: text }],
       tool_choice: { type: 'tool', name: 'route' },
@@ -218,22 +266,21 @@ Active conversation: ${active && last ? `${Math.round((Date.now() - active.updat
 
 // A quick lookup of saved data (their trips, friends' trips and picks), answered here in a few rounds of tools at most. It
 // can still hand over to the planner or make the trip if the text turns out to need it.
-async function lookup(userId: string, from: string, text: string, origin: string) {
-  const recent = await recentChat(userId)
-  const lastTurn = recent ? lastAssistantTurn(recent.turns) : null
+async function lookup(userId: string, from: string, text: string, origin: string, thread: Thread) {
+  const recent = recentLines(thread)
   const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
-Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add specific places to one of their private plans, use add_places.${lastTurn ? `\n\nThe planner's last message to them (${Math.round((Date.now() - recent!.updatedAt.getTime()) / 60000)} minutes ago), in case they're replying to it:\n${lastTurn.text.slice(0, 1500)}${lastTurn.recommendations?.length ? `\n(It suggested ${lastTurn.recommendations.length} places, not yet made into a trip${recent!.tripId ? ' beyond the trip that chat fills' : ''}.)` : ''}` : ''}`
+Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add specific places to one of their private plans, use add_places.${recent ? `\n\nThe conversation so far (latest last), which this text continues:\n${recent}` : ''}`
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
   try {
     for (let round = 0; round < 5; round++) {
       const response = await client.messages.create({ model: ASSISTANT_MODEL, max_tokens: 1200, system, tools: TEXT_TOOLS, messages })
       const calls = response.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use')
       const handOff = calls.find(call => call.name === 'plan_trip' || call.name === 'make_trip')
-      if (handOff?.name === 'plan_trip') { const input = handOff.input as { message?: unknown; trip_id?: unknown }; return plan(userId, from, String(input.message || text), origin, typeof input.trip_id === 'string' ? input.trip_id : undefined) }
-      if (handOff?.name === 'make_trip') return makeTrip(userId, from, origin)
+      if (handOff?.name === 'plan_trip') { const input = handOff.input as { trip_id?: unknown }; return plan(userId, from, text, origin, thread.id, typeof input.trip_id === 'string' ? input.trip_id : undefined) }
+      if (handOff?.name === 'make_trip') return makeTrip(userId, from, origin, thread)
       if (!calls.length) {
-        const reply = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim()
-        return void sendText(from, reply || 'Sorry, I didn’t catch that. Ask about one of your trips, a friend’s trip, or tell me where you’re going.')
+        const out = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim()
+        return void reply(from, out || 'Sorry, I didn’t catch that. Ask about one of your trips, a friend’s trip, or tell me where you’re going.')
       }
       void sendTyping(from)
       messages.push({ role: 'assistant', content: response.content })
@@ -244,7 +291,7 @@ Use the tools to look up the person's own trips (list_trips, then get_trip), the
       })) })
     }
   } catch (error) { log('assistant failed', error instanceof Error ? error.message : error) }
-  await sendText(from, 'Postcard couldn’t answer right now. Please try again.')
+  await reply(from, 'Postcard couldn’t answer right now. Please try again.')
 }
 
 async function friendTrips(userId: string, input: { friend?: string; destination?: string }, origin: string): Promise<{ text: string; error?: boolean }> {
@@ -264,17 +311,13 @@ async function friendTrips(userId: string, input: { friend?: string; destination
     places: trip.destinations.reduce((sum, d) => sum + d._count.items, 0), url: `${origin}/itinerary/${trip.id}` }))) }
 }
 
-type SavedTurn = { role: string; text?: string; title?: string; tripDays?: number; tripDates?: { start: string; end: string }; recommendations?: { name: string; type: string; why: string; destination: string; country: string | null; day: number | null; friendName: string }[] }
-const recentChat = (userId: string) => prisma.planChat.findFirst({ where: { userId, updatedAt: { gt: new Date(Date.now() - CHAT_HOURS * 3600_000) } }, orderBy: { updatedAt: 'desc' }, select: { id: true, tripId: true, turns: true, updatedAt: true } })
-const lastAssistantTurn = (turns: unknown) => (Array.isArray(turns) ? turns as SavedTurn[] : []).findLast(turn => turn.role === 'assistant' && typeof turn.text === 'string') as (SavedTurn & { text: string }) | undefined
-
-// "Add them": the planner's latest plan as a trip, the way Add all does it in the app (the day-by-day plan when there is
-// one, one hotel per town otherwise), into the trip that chat is filling or a new private one.
-async function makeTrip(userId: string, from: string, origin: string, newTrip = false) {
-  const chat = await recentChat(userId)
-  const turns = Array.isArray(chat?.turns) ? chat.turns as SavedTurn[] : []
-  const last = turns.findLast(turn => turn.role === 'assistant' && turn.recommendations?.length)
-  if (!chat || !last?.recommendations) return void sendText(from, 'There’s no plan to add yet. Tell me where you’re going and I’ll put one together.')
+// "Add them": the planner's latest plan in the thread as a trip, the way Add all does it in the app (the day-by-day plan
+// when there is one, one hotel per town otherwise): into the trip already made from that plan, or a new private one.
+async function makeTrip(userId: string, from: string, origin: string, thread: Thread, newTrip = false) {
+  const chat = thread, turns = thread.turns
+  const lastIndex = turns.findLastIndex(turn => turn.role === 'assistant' && turn.recommendations?.length)
+  const last = turns[lastIndex]
+  if (!last?.recommendations) return void reply(from, 'There’s no plan to add yet. Tell me where you’re going and I’ll put one together.')
   const all = last.recommendations.some(rec => rec.day) ? last.recommendations.filter(rec => rec.day) : last.recommendations
   const towns = new Set<string>()
   const recs = all.filter(rec => { if (rec.type !== 'hotel' || all.some(other => other.day)) return true; const town = rec.destination.trim().toLowerCase(); if (towns.has(town)) return false; towns.add(town); return true })
@@ -282,20 +325,21 @@ async function makeTrip(userId: string, from: string, origin: string, newTrip = 
     day: rec.day ?? null, rating: null, mealType: '', date: null, time: null, endDate: null, endTime: null, nights: null }))
   const dates = turns.findLast(turn => turn.role === 'assistant' && turn.tripDates)?.tripDates ?? null
   const days = dates ? null : turns.findLast(turn => turn.role === 'assistant' && turn.tripDays)?.tripDays ?? null
-  const existing = chat.tripId && !newTrip ? await prisma.itinerary.findFirst({ where: { id: chat.tripId, userId, visibility: 'draft' }, select: { id: true, title: true } }) : null
+  // A trip already made from this plan (a later "add them" in the thread) gets the places again, merged, not a copy.
+  const madeFrom = newTrip ? undefined : turns.slice(lastIndex + 1).findLast(turn => turn.madeTripId)?.madeTripId
+  const existing = madeFrom ? await prisma.itinerary.findFirst({ where: { id: madeFrom, userId, visibility: 'draft' }, select: { id: true, title: true } }) : null
   let trip = existing
   if (!trip) {
     const title = last.title?.trim() || `Trip to ${recs[0].destination}`
     const form = new FormData()
     for (const [key, value] of Object.entries({ clientId: stableId(`${chat.id}:${turns.length}`, 'text-trip'), title, destination: '', audience: 'family', format: dates || days ? 'auto' : 'itinerary', startDate: dates?.start ?? '', endDate: dates?.end ?? '', durationDays: days ? String(days) : '' })) form.set(key, value)
     const started = await actAs(userId, () => startPlan(form))
-    if (!started.id) { log('could not start trip', started.error); return void sendText(from, 'Something went wrong making the trip. Please try again.') }
+    if (!started.id) { log('could not start trip', started.error); return void reply(from, 'Something went wrong making the trip. Please try again.') }
     trip = { id: started.id, title }
-    await prisma.planChat.updateMany({ where: { id: chat.id, userId, tripId: null }, data: { tripId: trip.id } })
   }
   const planId = trip.id
   const result = await actAs(userId, () => importIntoPlan(planId, stableId(`${chat.id}:${turns.length}`, 'text-import'), places))
-  if (result.error) { log('make trip failed', result.error); return void sendText(from, 'Something went wrong adding the places. Please try again.') }
+  if (result.error) { log('make trip failed', result.error); return void reply(from, 'Something went wrong adding the places. Please try again.') }
   await noteImported(userId, planId, !existing)
-  await sendText(from, `Done! ${existing ? `Added ${places.length} places to` : `Made “${trip.title}” with ${places.length} places`}. It’s private until you post it.\n\n${origin}/plan/${planId}`)
+  await reply(from, `Done! ${existing ? `Added ${places.length} places to` : `Made “${trip.title}” with ${places.length} places`}. It’s private until you post it.\n\n${origin}/plan/${planId}`, { madeTripId: planId })
 }
