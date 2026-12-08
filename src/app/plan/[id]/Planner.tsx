@@ -160,6 +160,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // After Post trip: offer to add photos first when some places have none (then ratings, then it posts).
   const [photosPrompt, setPhotosPrompt] = useState(false)
   const places = trip.destinations.flatMap(d => d.items.map(item => ({ ...item, destinationId: d.id, destinationName: d.name, destination: [d.name, d.country].filter(Boolean).join(', ') })))
+  const planDaysShown = places.length > 0 && (places.some(p => p.day === null) || aiAfterDays)
   // Trip photos not on any place yet: the photo sorter's pile to tap into places.
   const photoPile = (trip.tripPhotos ?? []).filter(url => !places.some(place => place.photos.includes(url)))
   // Trips with more than one destination split their places under a heading for each.
@@ -317,8 +318,15 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
       {ai ? <SendTripButton tripId={trip.id} title={trip.title} className={action} iconClassName={`${actionIcon} border-line bg-card text-ink`} />
       : <Link href={`/testplan?trip=${trip.id}&from=planner`} className={action}><span className={`${actionIcon} border-mist-line bg-mist text-ink`}><Sparkles size={22} strokeWidth={1.75} /></span>Plan with AI</Link>}
     </div>
-    {/* Every trip has the chat. */}
-    {ai && <TripAIChat ref={chatRef} ai={ai} open={chatOpen} onToggle={setChatOpen} />}
+    {/* The trip's AI, side by side: the chat (every trip has it) and day planning, which fills in the places without
+      a day (a suggestion to review first). Day planning shows only while some places have no day; no re-planning the
+      whole trip (Plan with AI does that). Either one opened (the chat, the suggested days) takes the full width. */}
+    {(ai || planDaysShown) && <div className="mb-4 grid grid-cols-2 items-start gap-3">
+      {ai && <TripAIChat ref={chatRef} ai={ai} open={chatOpen} onToggle={setChatOpen} className={chatOpen || !planDaysShown ? 'col-span-2' : ''} />}
+      {planDaysShown && <OrganizeWithAI tripId={trip.id} places={places} canFill={places.some(p => p.day === null)} wide={!ai || chatOpen}
+        hasDays={!!trip.durationDays} autoStart={aiAfterDays && !!trip.durationDays} onStarted={() => setAiAfterDays(false)}
+        onNeedDays={() => { setAiAfterDays(true); setTab('itinerary'); requestAnimationFrame(() => { const input = document.getElementById(`trip-days-${trip.id}`); input?.scrollIntoView({ block: 'center', behavior: 'smooth' }); input?.focus() }) }} />}
+    </div>}
     {needsPlace && !places.length && <p role="alert" className="panel-hint mb-3 p-3 text-sm text-ink">Add at least one place before you post this trip: a place you stayed, ate or visited.</p>}
     <div ref={panelsRef}>
     {addForm('top')}
@@ -350,12 +358,6 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
         {!trip.durationDays && !lastScheduledDay && <TripDaysPrompt tripId={trip.id} hint={places.length ? 'Then Postcard plans each day.' : undefined} onDone={() => { if (places.length) setAiAfterDays(true) }} />}
         {/* The calendar button on Day 1 opens this: choose the first day, and every day gets its date. */}
         {askingStart && <StartDateForm tripId={trip.id} initial={trip.start} onDone={() => setAskingStart(false)} />}
-        {/* AI day planning: fills in the places without a day (tapped, a suggestion to review first). Only while some
-            places have no day; no re-planning the whole trip (Plan with AI does that). Setting the days (above) puts the
-            places on days straight away. */}
-        {places.length > 0 && (places.some(p => p.day === null) || aiAfterDays) && <OrganizeWithAI tripId={trip.id} places={places} canFill={places.some(p => p.day === null)}
-          hasDays={!!trip.durationDays} autoStart={aiAfterDays && !!trip.durationDays} onStarted={() => setAiAfterDays(false)}
-          onNeedDays={() => { setAiAfterDays(true); requestAnimationFrame(() => { const input = document.getElementById(`trip-days-${trip.id}`); input?.scrollIntoView({ block: 'center', behavior: 'smooth' }); input?.focus() }) }} />}
         {/* Every day is one drag area: press and hold a place to move it within its day or onto another. */}
         <DayDragArea tripId={trip.id} days={Object.fromEntries(shownDays.map(day => [day, placesOn(day).map(place => place.id)]))} name={id => places.find(place => place.id === id)?.name ?? 'This place'} label={dayName} overlay={id => { const place = places.find(other => other.id === id); return place ? renderDayPlace(place) : null }}>
         {shownDays.map(day => { const dayPlaces = placesOn(day); const stay = stayOn(day, trip.destinations, ranges); const dayLocation = stay.destination ?? [...new Set(dayPlaces.map(p => p.destinationName))].filter(name => name !== 'Destination to decide').join(' · '); return <section key={day} className="mb-6"><h2 className={styles.dayHeading}>{dayName(day)}{showDates && <span className="font-sans text-sm text-muted">Day {day}</span>}{dayLocation && <span className="font-sans text-sm text-muted">{dayLocation}</span>}{day === 1 && <button type="button" onClick={() => setAskingStart(value => !value)} aria-expanded={askingStart} aria-label={trip.start ? 'Change the trip’s dates' : 'Choose the trip’s dates'} title={trip.start ? 'Change dates' : 'Choose dates'} className="btn-icon ml-auto self-center"><CalendarDays size={18} /></button>}</h2>{stay.hotel && <p className="mb-3 flex items-center gap-1.5 text-sm text-link"><Hotel size={16} />Staying at {stay.hotel}</p>}{!been && <SortDay tripId={trip.id} places={dayPlaces} day={day} lastDay={maxDay} />}{/* Places are added from the one Add a place at the top, which asks for the day. */}<SortableDay day={day} places={dayPlaces} render={renderDayPlace} empty={<p className="mb-1 text-sm text-muted">Nothing planned yet</p>} />
@@ -946,7 +948,8 @@ function DayChips({ itemId, days, range, destination }: { itemId: string; days: 
 }
 
 // Itinerary tab: ask the AI to put the unscheduled places on days, review its plan, then apply it.
-function OrganizeWithAI({ tripId, places, canFill, hasDays, autoStart, onStarted, onNeedDays }: { tripId: string; places: (Place & { destination: string })[]; canFill: boolean; hasDays: boolean; autoStart: boolean; onStarted: () => void; onNeedDays: () => void }) {
+// At the top of the trip, next to the AI chat (wide: on its own row); its suggested days take the full width.
+function OrganizeWithAI({ tripId, places, canFill, hasDays, autoStart, wide, onStarted, onNeedDays }: { tripId: string; places: (Place & { destination: string })[]; canFill: boolean; hasDays: boolean; autoStart: boolean; wide: boolean; onStarted: () => void; onNeedDays: () => void }) {
   const dayName = useContext(DayNames)
   const router = useRouter()
   const [state, setState] = useState<'idle' | 'thinking' | 'review' | 'applying'>('idle')
@@ -988,10 +991,9 @@ function OrganizeWithAI({ tripId, places, canFill, hasDays, autoStart, onStarted
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart])
   const byDay = plan ? [...new Set(plan.assignments.map(a => a.day))].sort((a, b) => a - b) : []
-  return <div className="mb-4">
-    {state !== 'review' && state !== 'applying' ? <div className="flex flex-col items-center gap-2">
-      <button type="button" disabled={state === 'thinking'} onClick={() => { if (!hasDays) onNeedDays(); else void organize(!canFill) }} className="btn btn-outline w-full bg-mist hover:bg-mist-strong"><Sparkles size={16} />{state === 'thinking' ? 'Planning your days…' : canFill ? 'Plan my days with AI' : 'Re-plan my days with AI'}</button>
-    </div>
+  const reviewing = state === 'review' || state === 'applying'
+  return <div className={wide || reviewing ? 'col-span-2' : ''}>
+    {!reviewing ? <button type="button" disabled={state === 'thinking'} onClick={() => { if (!hasDays) onNeedDays(); else void organize(!canFill) }} className="btn btn-outline w-full gap-1.5 whitespace-nowrap bg-mist px-3 hover:bg-mist-strong"><Sparkles size={18} className="shrink-0" />{state === 'thinking' ? 'Planning…' : canFill ? 'Plan days with AI' : 'Re-plan days with AI'}</button>
     : plan && <div className="panel p-4">
       <p className="flex items-center gap-2 text-sm font-semibold text-ink"><Sparkles size={16} />Suggested days</p>
       <p className="mt-1 text-xs text-muted">{replan ? 'A fresh plan for every place. ' : ''}Nothing moves until you apply. You can change any day afterwards.</p>
