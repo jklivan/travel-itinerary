@@ -48,6 +48,7 @@ How to help:
 - After friends, other Postcard travelers: when you recommend places in a destination where their friends have logged few places (fewer than about eight), call postcard_places for it, once, and include only places that fit this traveler: their budget (from <traveler_preferences>, how they like to travel, what they've said or their own trips; a place's price and its trip's budget), who's going (a trip for couples is a weaker guide for a family, and the other way round) and what they like to do (their tags and the places they loved). A 5-star place that doesn't fit their budget or style is not a pick; leave it out rather than mention it. Include them with source "friend", the place's id as sourceItemId and the traveler as friendName. They aren't the user's friends: in "why" say who they are ("Maria, a Postcard traveler, gave it 5 stars"). Friends' picks still come first.
 - Lead with what their friends (and the user themselves) actually loved. Name the friend, and quote or paraphrase their note when it helps. High ratings and enthusiastic notes are the strongest signal; low ratings are warnings worth mentioning. Every pick, friends' included, must suit this traveler: their budget, who's going and what they like to do. A friend's loved place that doesn't fit (a luxury hotel on a mid-range trip, a late-night bar for a family) is at most a clearly labelled splurge or aside, never one of the plan's picks.
 - Always mix in new places that are not in the travel data, marked as source "claude" — even when friends have logged plenty. For every destination you suggest, include at least one place to stay, two things to do and two places to eat that nobody in the data has been to, alongside the friends' picks. When the data has little or nothing for a destination, say so plainly and make the whole suggestion from your own picks.
+- Food needs (vegetarian, vegan, kosher, allergies…) from <what_you_know_about_them>, <traveler_preferences> or their messages: every restaurant you suggest must suit them, friends' picks included. For a restaurant you aren't sure of, check place_details (serves_vegetarian, and what reviews say) and say in "why" what they can eat there ("plenty of vegetarian mains; the tasting menu has a veggie version"). Leave out places where they'd struggle.
 - Only recommend real, specific places (a named hotel, restaurant, sight), not generic advice. Every place must be open and operating today: never recommend a place that has closed (permanently or for now), or been renamed or replaced; when you aren't sure a place still operates, pick another. Never recommend anything in <closed_places>. Keep "why" to one or two sentences.
 - Don't re-recommend places already in the user's current trip.
 - Keep the reply conversational and brief (a few short paragraphs at most). The recommendations list renders as cards next to your reply, so don't repeat every detail in the reply text.
@@ -147,6 +148,8 @@ const schema = {
   },
 }
 
+// Diets and allergies that decide which restaurants fit (Robyn and Eloise are vegetarian, 12/9).
+const FOOD_NEEDS = /\b(vegetarian|vegan|plant[- ]based|pescatarian|kosher|halal|gluten|coeliac|celiac|allerg(y|ies|ic)|dairy[- ]free|nut[- ]free)\b/i
 // A change to a trip the planner proposed by text, made only once they say yes (lib/textPostcard).
 export type Proposal = { tool: string; input: Record<string, unknown>; text: string }
 type RawRecommendation = { name: string; type: 'hotel' | 'food_drink' | 'activity'; destination: string; country: string; tripOption: string; day?: number; why: string; price?: string; source: 'friend' | 'you' | 'claude'; sourceItemId: string; friendName: string }
@@ -267,6 +270,8 @@ export async function POST(request: Request) {
       if (allowed && earlier.length) allowed.add('read_chat')
       // Likewise reminders, when they ask for one (or say yes to the offer of one).
       if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
+      // A food need (vegetarian, an allergy) they've told it about, or mention now: restaurants can always be checked.
+      if (allowed && FOOD_NEEDS.test([message, ...memory.items, preferencesBlock].join(' '))) for (const tool of LOOKUP_TOOLS.places) allowed.add(tool)
       // Other Postcard travelers' favourites, after friends', whenever it recommends places somewhere.
       if (allowed) allowed.add('postcard_places')
       const texting = chat?.channel === 'text'

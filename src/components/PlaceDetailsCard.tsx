@@ -8,6 +8,7 @@ import PlacePhoto from './PlacePhoto'
 import { eventPhotos } from '@/lib/eventPhotos'
 import { ArrowUpRight, MapPin, X, Plus, Check } from 'lucide-react'
 import styles from './PlaceDetailsCard.module.css'
+import MenuLink from './MenuLink'
 import type { PlaceRecommendation } from '@/lib/placeRecommendation'
 import PlaceInlineEdit, { type EditablePlace } from './PlaceInlineEdit'
 
@@ -26,7 +27,7 @@ type Place = {
   placeId?: string | null
 }
 
-export default function PlaceDetailsCard({ place, destination, category, recommendation = 'none', isHotel = false, messageHref, editable, ratings, className, children }: {
+export default function PlaceDetailsCard({ place, destination, category, recommendation = 'none', isHotel = false, isRestaurant = false, messageHref, editable, ratings, className, children }: {
   place: Place
   messageHref?: string
   // Your own place: its popup has Edit, which opens the place's fields right there.
@@ -37,6 +38,8 @@ export default function PlaceDetailsCard({ place, destination, category, recomme
   category: string
   recommendation?: PlaceRecommendation
   isHotel?: boolean
+  // Food & drink: a Menu button (components/MenuLink).
+  isRestaurant?: boolean
   className: string
   children: ReactNode
 }) {
@@ -109,6 +112,7 @@ export default function PlaceDetailsCard({ place, destination, category, recomme
             <div className={styles.actions}>
               <a href={mapUrl.toString()} target="_blank" rel="noopener noreferrer" className={styles.mapLink}><MapPin size={16} />View on map<span className="sr-only"> (opens Google Maps in a new tab)</span></a>
               {website && <a href={website} target="_blank" rel="noopener noreferrer" className={styles.website}>Official website<ArrowUpRight size={16} /><span className="sr-only"> (opens in a new tab)</span></a>}
+              {isRestaurant && <MenuLink name={place.name} town={destination} placeId={place.placeId} className={styles.website} />}
             </div>
           </div>
         )}

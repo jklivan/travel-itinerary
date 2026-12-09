@@ -1,5 +1,6 @@
 'use client'
 
+import MenuLink from '@/components/MenuLink'
 import Link from 'next/link'
 import RatingStars from '@/components/RatingStars'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -682,6 +683,7 @@ function PickDetails({ rec, color, addButton, onClose }: { rec: Recommendation; 
       <div className={detailStyles.actions}>
         <a href={mapUrl.toString()} target="_blank" rel="noopener noreferrer" className={detailStyles.mapLink}><MapPin size={16} />View on map<span className="sr-only"> (opens Google Maps in a new tab)</span></a>
         {website && <a href={website} target="_blank" rel="noopener noreferrer" className={detailStyles.website}>Official website<ArrowUpRight size={16} /><span className="sr-only"> (opens in a new tab)</span></a>}
+        {rec.type === 'food_drink' && <MenuLink name={rec.name} town={rec.destination} placeId={placeId} className={detailStyles.website} />}
         {addButton}
       </div>
     </div>

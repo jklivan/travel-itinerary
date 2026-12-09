@@ -11,10 +11,12 @@ export type PlaceDetails = FoundPlace & {
   website?: string; phone?: string; summary?: string; utcOffsetMinutes?: number; weekdayHours?: string[]
   periods?: Period[]; specialDays?: { date: string }[]; currentPeriods?: Period[]
   reviews?: { rating?: number; when?: string; says: string }[]
+  // Google's "serves vegetarian food" (unknown for many places).
+  vegetarian?: boolean
 }
 
 type Raw = { id: string; displayName?: { text?: string }; formattedAddress?: string; types?: string[]; location?: { latitude: number; longitude: number }; rating?: number; userRatingCount?: number; priceLevel?: string; businessStatus?: string; googleMapsUri?: string
-  websiteUri?: string; nationalPhoneNumber?: string; editorialSummary?: { text?: string }; utcOffsetMinutes?: number
+  websiteUri?: string; servesVegetarianFood?: boolean; nationalPhoneNumber?: string; editorialSummary?: { text?: string }; utcOffsetMinutes?: number
   regularOpeningHours?: { periods?: Period[]; weekdayDescriptions?: string[] }; currentOpeningHours?: { periods?: Period[]; specialDays?: { date: { year: number; month: number; day: number } }[] }
   reviews?: { rating?: number; relativePublishTimeDescription?: string; text?: { text?: string }; originalText?: { text?: string } }[] }
 
@@ -35,7 +37,7 @@ export async function searchPlaces(query: string, near?: { lat: number; lng: num
   return (((await response.json()) as { places?: Raw[] }).places ?? []).map(simplify)
 }
 
-const DETAIL_FIELDS = 'id,displayName,formattedAddress,types,location,rating,userRatingCount,priceLevel,businessStatus,googleMapsUri,websiteUri,nationalPhoneNumber,editorialSummary,utcOffsetMinutes,regularOpeningHours,currentOpeningHours'
+const DETAIL_FIELDS = 'id,displayName,formattedAddress,types,location,rating,userRatingCount,priceLevel,businessStatus,googleMapsUri,websiteUri,nationalPhoneNumber,editorialSummary,utcOffsetMinutes,regularOpeningHours,currentOpeningHours,servesVegetarianFood'
 
 // With { reviews: true }, also a few recent Google reviews (a pricier lookup, so only when they're wanted).
 export async function placeDetails(placeId: string, signal?: AbortSignal, options: { reviews?: boolean } = {}): Promise<PlaceDetails> {
@@ -44,7 +46,7 @@ export async function placeDetails(placeId: string, signal?: AbortSignal, option
   if (!response.ok) throw new Error(`Google Places details failed (${response.status}).`)
   const place = await response.json() as Raw
   const pad = (n: number) => String(n).padStart(2, '0')
-  return { ...simplify(place), website: place.websiteUri, phone: place.nationalPhoneNumber, summary: place.editorialSummary?.text, utcOffsetMinutes: place.utcOffsetMinutes,
+  return { ...simplify(place), website: place.websiteUri, vegetarian: place.servesVegetarianFood, phone: place.nationalPhoneNumber, summary: place.editorialSummary?.text, utcOffsetMinutes: place.utcOffsetMinutes,
     weekdayHours: place.regularOpeningHours?.weekdayDescriptions, periods: place.regularOpeningHours?.periods, currentPeriods: place.currentOpeningHours?.periods,
     specialDays: place.currentOpeningHours?.specialDays?.map(day => ({ date: `${day.date.year}-${pad(day.date.month)}-${pad(day.date.day)}` })),
     reviews: place.reviews?.slice(0, 5).map(review => ({ rating: review.rating, when: review.relativePublishTimeDescription, says: (review.text?.text ?? review.originalText?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) })).filter(review => review.says) }
