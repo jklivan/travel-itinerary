@@ -7,59 +7,79 @@ import { readTakeoutFiles, splitTakeoutList, type LocatedPlace, type TakeoutList
 import { findGoogleMapsPlaces, saveGoogleMapsTrip } from '@/actions/googleMapsImport'
 
 // The Takeout download is read here, in the browser; only the lists they tick are sent, 100 places at a time. Each
-// list's places are found on Google first, so a list across several cities can become a trip per city.
+// list's places are found on Google first; a list across several cities then asks whether it's one trip or one per
+// city (lib/googleTakeout splitTakeoutList), and only then are the trips saved.
 const BATCH = 100
+type Found = { list: string; located: LocatedPlace[]; missed: string[]; split: boolean; error?: string }
 type Done = { list: string; trips: { title: string; tripId?: string; added: number; error?: string }[]; missed: string[]; error?: string }
+// Split by city, or not: the trips a list becomes.
+const tripsOf = (found: Found) => found.split ? splitTakeoutList(found.list, found.located, false) : [{ title: found.list, places: found.located }]
 
 export default function GoogleMapsImport() {
   const [lists, setLists] = useState<TakeoutList[] | null>(null)
   const [chosen, setChosen] = useState(new Set<string>())
   const [reading, setReading] = useState(false)
   const [stage, setStage] = useState('')
+  const [found, setFound] = useState<Found[] | null>(null)
   const [done, setDone] = useState<Done[]>([])
   const [error, setError] = useState('')
 
   async function choose(files: File[]) {
     if (!files.length) return
-    setReading(true); setError(''); setDone([]); setLists(null)
+    setReading(true); setError(''); setDone([]); setLists(null); setFound(null)
     try {
-      const found = readTakeoutFiles(await Promise.all(files.map(async file => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))))
-      if (!found.length) setError('No Google Maps lists in that. Choose the .zip from Google Takeout, or the .csv files in its Saved folder.')
-      setLists(found); setChosen(new Set(found.map(list => list.name)))
+      const read = readTakeoutFiles(await Promise.all(files.map(async file => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))))
+      if (!read.length) setError('No Google Maps lists in that. Choose the .zip from Google Takeout, or the .csv files in its Saved folder.')
+      setLists(read); setChosen(new Set(read.map(list => list.name)))
     } catch { setError('Couldn’t read that file. Try the .zip again, or the .csv files inside it.') }
     finally { setReading(false) }
   }
 
-  async function run() {
+  // Step 1: every place in the chosen lists, found on Google.
+  async function find() {
     const picked = (lists ?? []).filter(list => chosen.has(list.name))
-    const results: Done[] = []
+    const results: Found[] = []
+    setDone([]); setFound(null)
     for (const [index, list] of picked.entries()) {
-      const result: Done = { list: list.name, trips: [], missed: [] }
+      setStage(`Finding ${list.name} on Google (${index + 1} of ${picked.length})…`)
+      const result: Found = { list: list.name, located: [], missed: [], split: false }
+      let listIsPlace = false
       try {
-        setStage(`Finding ${list.name} on Google (${index + 1} of ${picked.length})…`)
-        const located: LocatedPlace[] = []
-        let listIsPlace = false
         for (let start = 0; start < list.places.length && !result.error; start += BATCH) {
-          const found = await findGoogleMapsPlaces({ list: list.name, places: list.places.slice(start, start + BATCH) })
-          if (found.error && !found.located) result.error = found.error
-          located.push(...found.located ?? []); result.missed.push(...found.missed ?? [])
-          listIsPlace ||= !!found.listIsPlace
+          const batch = await findGoogleMapsPlaces({ list: list.name, places: list.places.slice(start, start + BATCH) })
+          if (batch.error && !batch.located) result.error = batch.error
+          result.located.push(...batch.located ?? []); result.missed.push(...batch.missed ?? [])
+          listIsPlace ||= !!batch.listIsPlace
         }
-        setStage(`Saving ${list.name} (${index + 1} of ${picked.length})…`)
-        for (const trip of result.error ? [] : splitTakeoutList(list.name, located, listIsPlace)) {
-          const saved: Done['trips'][number] = { title: trip.title, added: 0 }
+      } catch { result.error = 'The connection dropped. Try again.' }
+      if (!result.error && !result.located.length) result.error = 'None of these places could be found on Google.'
+      // Split by city unless the list is named after a place ("Paris", "Italy 2023"); they can change it.
+      result.split = !listIsPlace
+      results.push(result)
+    }
+    setFound(results); setStage('')
+  }
+
+  // Step 2: the trips, as they chose.
+  async function save() {
+    const results: Done[] = []
+    for (const list of (found ?? []).filter(each => !each.error)) {
+      setStage(`Saving ${list.list}…`)
+      const result: Done = { list: list.list, trips: [], missed: list.missed }
+      for (const trip of tripsOf(list)) {
+        const saved: Done['trips'][number] = { title: trip.title, added: 0 }
+        try {
           for (let start = 0; start < trip.places.length && !saved.error; start += BATCH) {
             const batch = await saveGoogleMapsTrip({ requestId: crypto.randomUUID(), tripId: saved.tripId, title: trip.title, places: trip.places.slice(start, start + BATCH) })
             saved.tripId ??= batch.tripId; saved.added += batch.added ?? 0
             if (batch.error) saved.error = batch.error
           }
-          result.trips.push(saved)
-        }
-        if (!result.error && !located.length) result.error = 'None of these places could be found on Google.'
-      } catch { result.error = 'The connection dropped. Try this list again.' }
+        } catch { saved.error = 'The connection dropped. Try this one again.' }
+        result.trips.push(saved)
+      }
       results.push(result); setDone([...results])
     }
-    setStage('')
+    setFound(null); setStage('')
   }
 
   const total = (lists ?? []).filter(list => chosen.has(list.name)).reduce((sum, list) => sum + list.places.length, 0)
@@ -85,16 +105,38 @@ export default function GoogleMapsImport() {
     </section>
     {!!lists?.length && <section className="panel space-y-3 p-4">
       <h2 className="type-title">3. Pick the lists to bring in</h2>
-      <p className="text-sm text-muted">Each list becomes a private trip named after it; a list across several cities becomes one trip per city. Only you see them until you post them.</p>
+      <p className="text-sm text-muted">Each list becomes a private trip, or one per city if you like (next step). Only you see them until you post them.</p>
       <ul className="space-y-2">{lists.map(list => <li key={list.name}>
         <label className="flex cursor-pointer items-center gap-3 text-sm text-ink">
-          <input type="checkbox" checked={chosen.has(list.name)} disabled={!!stage} onChange={event => setChosen(current => { const next = new Set(current); if (event.target.checked) next.add(list.name); else next.delete(list.name); return next })} className="size-4 accent-ink" />
+          <input type="checkbox" checked={chosen.has(list.name)} disabled={!!stage || !!found} onChange={event => setChosen(current => { const next = new Set(current); if (event.target.checked) next.add(list.name); else next.delete(list.name); return next })} className="size-4 accent-ink" />
           <span className="min-w-0 flex-1 truncate font-semibold">{list.name}</span>
           <span className="shrink-0 text-muted">{list.places.length} {list.places.length === 1 ? 'place' : 'places'}</span>
         </label>
       </li>)}</ul>
-      <button type="button" disabled={!chosen.size || !!stage} onClick={() => void run()} className="btn btn-primary w-full">{stage || `Import ${chosen.size} ${chosen.size === 1 ? 'list' : 'lists'} (${total} places)`}</button>
-      {stage && <p role="status" className="text-xs text-muted">Each place is found on Google, so a long list takes a minute.</p>}
+      {!found && <button type="button" disabled={!chosen.size || !!stage} onClick={() => void find()} className="btn btn-primary w-full">{stage || `Find ${total} places on Google`}</button>}
+      {stage && !found && <p role="status" className="text-xs text-muted">Each place is found on Google, so a long list takes a minute.</p>}
+    </section>}
+    {found && <section className="panel space-y-4 p-4">
+      <h2 className="type-title">4. One trip or several?</h2>
+      <ul className="space-y-4">{found.map((list, index) => {
+        const perCity = splitTakeoutList(list.list, list.located, false)
+        const pick = (split: boolean) => setFound(current => current?.map((each, at) => at === index ? { ...each, split } : each) ?? null)
+        return <li key={list.list} className="space-y-2 text-sm">
+          <p><span className="font-semibold text-ink">{list.list}</span> <span className="text-muted">· {list.located.length} {list.located.length === 1 ? 'place' : 'places'} found</span></p>
+          {list.error ? <p className="text-danger">{list.error}</p>
+          : perCity.length > 1 ? <>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" aria-pressed={!list.split} disabled={!!stage} onClick={() => pick(false)} className="chip">One trip</button>
+              <button type="button" aria-pressed={list.split} disabled={!!stage} onClick={() => pick(true)} className="chip">{perCity.length} trips, by city</button>
+            </div>
+            <p className="text-muted">{tripsOf(list).map(trip => `${trip.title} (${trip.places.length})`).join(' · ')}</p>
+          </> : <p className="text-muted">One trip: {list.list}</p>}
+          {!!list.missed.length && <p className="text-muted">Couldn’t find on Google: {list.missed.slice(0, 8).join(', ')}{list.missed.length > 8 ? ` and ${list.missed.length - 8} more` : ''}</p>}
+        </li>
+      })}</ul>
+      {(() => { const count = found.filter(list => !list.error).reduce((sum, list) => sum + tripsOf(list).length, 0)
+        return <button type="button" disabled={!count || !!stage} onClick={() => void save()} className="btn btn-primary w-full">{stage || `Save ${count} ${count === 1 ? 'trip' : 'trips'}`}</button> })()}
+      {!stage && <button type="button" onClick={() => setFound(null)} className="btn btn-outline w-full">Back</button>}
     </section>}
     {!!done.length && <section className="panel space-y-3 p-4" aria-live="polite">
       <h2 className="type-title">Imported</h2>
