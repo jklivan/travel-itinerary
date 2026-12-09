@@ -137,7 +137,7 @@ export async function startPlan(form: FormData): Promise<Result> {
 
 // The planner's "Dates" switch: set just the start date; the end date follows from the trip's length.
 export async function setPlanStartDate(id: string, start: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (typeof start !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isFinite(Date.parse(start)) || new Date(start).toISOString().slice(0, 10) !== start) return { error: 'Choose a start date.' }
   try {
@@ -152,7 +152,7 @@ export async function setPlanStartDate(id: string, start: string): Promise<Resul
 }
 
 export async function savePlanDetails(id: string, form: FormData): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const title = text(form, 'title', 160)
@@ -204,7 +204,7 @@ export async function savePlanDetails(id: string, form: FormData): Promise<Resul
 
 // The planner's "How many days is your trip?" prompt: sets the length (one day makes it a day trip).
 export async function setPlanDays(id: string, days: number): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Number.isInteger(days) || days < 1 || days > 365) return { error: 'Enter a number of days from 1 to 365.' }
   try {
@@ -219,7 +219,7 @@ export async function setPlanDays(id: string, days: number): Promise<Result> {
 
 // Plan with AI: the length the chat settled (without dates), for a trip that doesn't have one yet.
 export async function setPlanDaysIfMissing(id: string, days: number): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Number.isInteger(days) || days < 1 || days > 365) return { error: 'Enter a number of days from 1 to 365.' }
   const trip = await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { durationDays: true, destinations: { select: { items: { where: { dayIndex: { not: null } }, select: { id: true }, take: 1 } } } } })
@@ -230,7 +230,7 @@ export async function setPlanDaysIfMissing(id: string, days: number): Promise<Re
 
 // Removes one day from a day-by-day trip: its places become unscheduled and later days move up one.
 export async function deletePlanDay(id: string, day: number): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Number.isInteger(day) || day < 1 || day > 365) return { error: 'Choose a day to delete.' }
   try {
@@ -261,7 +261,7 @@ export async function deletePlanDay(id: string, day: number): Promise<Result> {
 
 // Day chips: put one place on a day. A day past the trip's length makes the trip longer to fit it.
 export async function setPlaceDay(itemId: string, day: number | null): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (day !== null && (!Number.isInteger(day) || day < 1 || day > 365)) return { error: 'Choose a day.' }
   try {
@@ -287,7 +287,7 @@ export async function setPlaceDay(itemId: string, day: number | null): Promise<R
 // day under another. `order`: the day's places in their new order. Returns where it was, for Undo.
 export type PlaceDayBefore = { day: number | null; date: string | null; endDate: string | null }
 export async function movePlaceToDay(tripId: string, itemId: string, day: number, order: string[]): Promise<Result & { before?: PlaceDayBefore; date?: string | null }> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Number.isInteger(day) || day < 1 || day > 365 || !Array.isArray(order) || !order.includes(itemId) || order.length > 200 || order.some(id => typeof id !== 'string') || new Set(order).size !== order.length) return { error: 'Could not move this place.' }
   try {
@@ -314,7 +314,7 @@ export async function movePlaceToDay(tripId: string, itemId: string, day: number
 
 // Undo for a drag onto another day: the place goes back to its day and dates, slotted into that day.
 export async function undoPlaceMove(tripId: string, itemId: string, before: PlaceDayBefore): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!before || (before.day !== null && (!Number.isInteger(before.day) || before.day < 1 || before.day > 365)) || [before.date, before.endDate].some(value => value !== null && !isDate(value))) return { error: 'Could not undo.' }
   try {
@@ -333,7 +333,7 @@ export async function undoPlaceMove(tripId: string, itemId: string, before: Plac
 // Day by day: a place's time ("19:30", or null to clear). The day's timed places then sit in time order, in the
 // slots timed places already had, so untimed places keep their spots.
 export async function setPlaceTime(itemId: string, time: string | null): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (time !== null && !isTime(time)) return { error: 'Choose a valid time.' }
   try {
@@ -356,7 +356,7 @@ export async function setPlaceTime(itemId: string, time: string | null): Promise
 
 // Day by day: drag places into a new order within a day. The ids are that day's places, top to bottom.
 export async function setDayOrder(tripId: string, itemIds: string[]): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Array.isArray(itemIds) || !itemIds.length || itemIds.length > 200 || itemIds.some(id => typeof id !== 'string') || new Set(itemIds).size !== itemIds.length) return { error: 'Could not reorder.' }
   try {
@@ -371,7 +371,7 @@ export async function setDayOrder(tripId: string, itemIds: string[]): Promise<Re
 // "Organize with AI" → Apply: puts each listed place on its day. Only places still unscheduled move.
 // `replan`: the plan covers every place (Re-plan my days), so places already on a day move too.
 export async function applyDayPlan(tripId: string, assignments: { id: string; day: number }[], replan = false): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Array.isArray(assignments) || assignments.length > 500 || assignments.some(a => !a || typeof a.id !== 'string' || a.id.length > 100 || !Number.isInteger(a.day) || a.day < 1 || a.day > 365)) return { error: 'Please try organizing again.' }
   try {
@@ -397,7 +397,7 @@ export async function applyDayPlan(tripId: string, assignments: { id: string; da
 // Choose a trip's cover photo: one of its own trip or place photos (null goes back to the first photo).
 // focus: how the cover is framed (lib/coverFocus). Choosing a different photo without one starts it centred again.
 export async function setTripCover(id: string, url: string | null, focus?: string | null): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const trip = await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { photos: { select: { url: true } }, destinations: { select: { items: { select: { photoUrl: true, photoUrls: true } } } } } })
@@ -415,7 +415,7 @@ export async function setTripCover(id: string, url: string | null, focus?: strin
 // Takes a photo off the whole trip: its trip photos, every place it's on, and the cover if it was the cover (the trip
 // then shows its next photo). The file is deleted once nothing else (a postcard, another trip) uses it.
 export async function removeTripPhoto(id: string, url: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (typeof url !== 'string' || !url) return { error: 'Choose a photo to remove.' }
   try {
@@ -437,7 +437,7 @@ export async function removeTripPhoto(id: string, url: string): Promise<Result> 
 }
 
 export async function addPlanPlace(id: string, form: FormData): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const name = text(form, 'name', 240)
@@ -494,7 +494,7 @@ export async function addPlanPlace(id: string, form: FormData): Promise<Result> 
 }
 
 export async function editPlanPlace(itemId: string, form: FormData): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const name = text(form, 'name', 240)
@@ -611,7 +611,7 @@ function publishFields(format: PublishFormat, details: PublishDetails, durationD
 
 // "A few more details" → Continue: save the details on the still-private plan, before previewing it.
 export async function savePublishDetails(id: string, format: PublishFormat = 'itinerary', details: PublishDetails = {}): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!['guide', 'day-trip', 'itinerary'].includes(format)) return { error: 'Choose a trip type.' }
   try {
@@ -624,7 +624,7 @@ export async function savePublishDetails(id: string, format: PublishFormat = 'it
 }
 
 export async function sharePlan(id: string, format: PublishFormat = 'itinerary', details: PublishDetails = {}): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const trip = await prisma.itinerary.findFirst({ where: { id, userId, destinations: { some: { items: { some: {} } } } }, select: { id: true, durationDays: true } })
@@ -668,7 +668,7 @@ async function ownedDestination(tx: Prisma.TransactionClient, userId: string, tr
 }
 
 export async function renamePlanDestination(tripId: string, destinationId: string, name: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   const next = typeof name === 'string' ? name.trim() : ''
   if (!next || next.length > 160) return { error: 'Enter a destination.' }
@@ -693,7 +693,7 @@ export async function renamePlanDestination(tripId: string, destinationId: strin
 
 // After Plan with AI adds its picks: fold the stops it made on its own into the trip, so the planner doesn't ask.
 export async function tidyAiPlaces(tripId: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     await prisma.$transaction(async tx => {
@@ -713,7 +713,7 @@ export async function tidyAiPlaces(tripId: string): Promise<Result> {
 }
 
 export async function mergePlanDestination(tripId: string, fromId: string, intoId: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (fromId === intoId) return { error: 'Choose a different destination.' }
   try {
@@ -729,7 +729,7 @@ export async function mergePlanDestination(tripId: string, fromId: string, intoI
 
 // withPlaces: also delete its places (the planner asks first). Without it, only an empty destination is removed.
 export async function removePlanDestination(tripId: string, destinationId: string, withPlaces = false): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   let photos: (string | null)[] = []
   try {
@@ -748,7 +748,7 @@ export async function removePlanDestination(tripId: string, destinationId: strin
 }
 
 export async function removePlanPlace(itemId: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const owned = { id: itemId, destination: { itinerary: canEdit(userId) } }
@@ -769,7 +769,7 @@ export async function removePlanPlace(itemId: string): Promise<Result> {
 
 // A group trip's Deleted folder: places deleted from it, newest first.
 export async function deletedPlaces(tripId: string) {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return []
   const rows = await prisma.deletedPlace.findMany({ where: { itinerary: { id: tripId, ...canEdit(userId) } }, orderBy: { deletedAt: 'desc' }, take: 100, select: { id: true, data: true, deletedAt: true, deletedBy: { select: { id: true, name: true } } } })
   return rows.map(row => { const place = (row.data as { place?: { name?: string; type?: string } }).place ?? {}; return { id: row.id, name: place.name ?? 'A place', type: place.type ?? 'activity', deletedAt: row.deletedAt.toISOString(), by: row.deletedBy.id === userId ? 'You' : row.deletedBy.name } })
@@ -778,7 +778,7 @@ export async function deletedPlaces(tripId: string) {
 // Bring a deleted place back where it was (or into the trip's first destination if that's gone), with everyone's
 // own stars and photos on it.
 export async function restoreDeletedPlace(deletedId: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   try {
     const row = await prisma.deletedPlace.findFirst({ where: { id: deletedId, itinerary: canEdit(userId) }, select: { id: true, itineraryId: true, destinationId: true, data: true } })
@@ -803,7 +803,7 @@ export async function restoreDeletedPlace(deletedId: string): Promise<Result> {
 
 // Private plans offered by the Post button, newest first, with how many places each has.
 export async function plansForPosting() {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in to post a trip.', plans: [] }
   const trips = await prisma.itinerary.findMany({ where: { userId, visibility: 'draft' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { id: true, title: true, isPlan: true, destinations: { select: { _count: { select: { items: true } } } } } })
@@ -811,7 +811,7 @@ export async function plansForPosting() {
 }
 
 export async function plansForSaving() {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in to save a place.', trips: [] }
   const trips = await prisma.itinerary.findMany({ where: { isPlan: true, ...canEdit(userId) }, select: { id: true, title: true }, orderBy: { createdAt: 'desc' } })
   return { trips }
@@ -819,7 +819,7 @@ export async function plansForSaving() {
 
 // destination: the answer to "Which destination?" when the place doesn't clearly belong to one of the plan's.
 export async function copyPlaceToPlan(sourceId: string, planId: string, clientId: string, destination?: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!/^[a-f0-9-]{36}$/.test(clientId) || (destination !== undefined && (typeof destination !== 'string' || destination.length > 100))) return { error: 'Please reload and try again.' }
   try {
@@ -853,7 +853,7 @@ export async function copyPlaceToPlan(sourceId: string, planId: string, clientId
 // "Keep private" on one transport place (a flight, a transfer): only its owner sees it; it isn't shown when the trip
 // is posted. Each one is set on its own, so some can be shown while others stay private.
 export async function setPlacePrivate(itemId: string, on: boolean): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (typeof itemId !== 'string' || typeof on !== 'boolean') return { error: 'Please try again.' }
   try {
@@ -868,7 +868,7 @@ export async function setPlacePrivate(itemId: string, on: boolean): Promise<Resu
 // A trip from Plan with AI picks up the dates settled in the chat, but only when it has none yet (dates the person
 // set on the trip are never replaced). Its length follows the dates when it had no length either.
 export async function setPlanDatesIfMissing(id: string, start: string, end: string): Promise<Result> {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   const form = new FormData(); form.set('startDate', typeof start === 'string' ? start : ''); form.set('endDate', typeof end === 'string' ? end : '')
   try {

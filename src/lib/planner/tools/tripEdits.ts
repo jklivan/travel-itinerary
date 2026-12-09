@@ -14,16 +14,16 @@ import { fail, hhmm, int, ok, text, type PlannerTool } from '../types'
 // Works on any trip the person can edit (theirs, or one they plan with), the way the trip page does.
 
 const DAY = 86_400_000
-const iso = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null
+export const iso = (value: Date | null) => value ? value.toISOString().slice(0, 10) : null
 const TYPES = ['hotel', 'food_drink', 'activity', 'transport']
 
-type Trip = { id: string; title: string; visibility: string; datesFlexible: boolean; startDate: Date; durationDays: number | null; userId: string; user: { name: string } }
-const tripSelect = { id: true, title: true, visibility: true, datesFlexible: true, startDate: true, durationDays: true, userId: true, user: { select: { name: true } } } as const
+export type Trip = { id: string; title: string; visibility: string; datesFlexible: boolean; startDate: Date; durationDays: number | null; userId: string; user: { name: string } }
+export const tripSelect = { id: true, title: true, visibility: true, datesFlexible: true, startDate: true, durationDays: true, userId: true, user: { select: { name: true } } } as const
 
 // A trip by its id, or by words from its title or a place in it ("Snowmass"): theirs, or one they plan with someone.
 // Several match (their own Snowmass plan and the one they plan with Jen): asks which, never guesses. Only invited to
 // it, not joined yet: says to accept first (until then it isn't theirs to change).
-async function findTrip(userId: string, value: unknown): Promise<{ trip: Trip } | { error: string }> {
+export async function findTrip(userId: string, value: unknown): Promise<{ trip: Trip } | { error: string }> {
   const wanted = text(value, 160)
   if (!wanted) return { error: 'Say which trip.' }
   const byId = await prisma.itinerary.findFirst({ where: { id: wanted, ...canEdit(userId) }, select: tripSelect })
@@ -39,13 +39,13 @@ async function findTrip(userId: string, value: unknown): Promise<{ trip: Trip } 
   if (invited) return { error: `They're invited to ${invited.user.name}'s trip "${invited.title}" but haven't joined it yet, so they can't change it. Tell them to accept the invite in the Postcard app (My Trips), then text again.` }
   return { error: 'No trip of theirs (or one they plan with someone) matches that. Ask which trip they mean.' }
 }
-const describeTrip = (trip: Trip, userId: string) => `"${trip.title}"${trip.userId === userId ? '' : ` (${trip.user.name}'s trip, planned together)`}${trip.datesFlexible ? '' : `, from ${iso(trip.startDate)}`}`
+export const describeTrip = (trip: Trip, userId: string) => `"${trip.title}"${trip.userId === userId ? '' : ` (${trip.user.name}'s trip, planned together)`}${trip.datesFlexible ? '' : `, from ${iso(trip.startDate)}`}`
 
 const dayDate = (trip: Trip, day: number) => trip.datesFlexible ? null : new Date(trip.startDate.getTime() + (day - 1) * DAY)
-const tripUrl = (trip: Trip, origin: string) => `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`
-const dayLabel = (trip: Trip, day: number | null) => day === null ? 'Unscheduled' : `day ${day}${dayDate(trip, day) ? ` (${dayDate(trip, day)!.toUTCString().slice(0, 11)})` : ''}`
+export const tripUrl = (trip: Trip, origin: string) => `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`
+export const dayLabel = (trip: Trip, day: number | null) => day === null ? 'Unscheduled' : `day ${day}${dayDate(trip, day) ? ` (${dayDate(trip, day)!.toUTCString().slice(0, 11)})` : ''}`
 
-function refresh(tripId: string, userId: string) {
+export function refresh(tripId: string, userId: string) {
   for (const path of ['/', '/plan', `/plan/${tripId}`, `/itinerary/${tripId}`, `/user/${userId}`, '/trips']) { try { revalidatePath(path) } catch { /* outside a request */ } }
 }
 

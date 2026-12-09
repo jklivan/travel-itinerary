@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { auth } from '@/auth'
+import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
 import { canEdit } from '@/lib/tripAccess'
 import { placeDetails } from '@/lib/planner/google'
@@ -83,7 +84,7 @@ async function checkPlan(plan: Plan, places: Place[], start: string | null) {
 // can be moved afterwards. Either way it follows the day-by-day plan the trip's AI chat gave, when there is one.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return Response.json({ error: 'Please sign in.' }, { status: 401 })
   if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: 'AI isn’t set up yet.' }, { status: 500 })
   const trip = await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { title: true, durationDays: true, startDate: true, datesFlexible: true, destinations: { orderBy: { order: 'asc' }, select: { name: true, country: true, items: { orderBy: { order: 'asc' }, select: { id: true, name: true, type: true, mealType: true, notes: true, dayIndex: true, lat: true, lng: true, tags: true, placeId: true } } } } } })

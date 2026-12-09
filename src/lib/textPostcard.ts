@@ -14,6 +14,7 @@ import { noteImported } from '@/lib/importNotice'
 import { notBlocked } from '@/lib/blockFilter'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import { canEdit } from '@/lib/tripAccess'
+import { keepTextPhoto, claimRecentPhotos, photoStillWaiting } from '@/lib/textPhotos'
 import type { ImportedPlace } from '@/lib/planImport'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Prisma } from '@/generated/prisma/client'
@@ -105,18 +106,35 @@ async function answer(userId: string, from: string, text: string, event: Incomin
     const preview = /pluginPayloadAttachment/i.test(event.media_url)
     const unreadable = preview ? 'preview' : await importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip)
     if (!unreadable) return
-    if (!text) {
+    if (typeof unreadable === 'object') {
+      const kept = await keepTextPhoto(thread.id, unreadable.photo, unreadable.type)
+      if (!text) return askWherePhotoGoes(user.id, from, kept.url, thread.id)
+    } else if (!text) {
       if (unreadable === 'preview') return void log('skipped a link preview')
       return void reply(from, 'I can read screenshots, photos and PDFs. Send one of those, or paste the text.')
     }
   }
   if (!text) return
+  // Photos sent with this text, or just before it: the planner is told, so "this is from Toro" puts them there.
+  const photos = await claimRecentPhotos(user.id)
+  if (photos) text = `(Sent with ${photos === 1 ? 'a photo' : `${photos} photos`}.) ${text}`
   // A pasted itinerary or list of places (long, or several lines) is imported; anything else is a question for the planner.
   if (text.length > 280 || text.split('\n').filter(line => line.trim()).length >= 4) {
     const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip)
     if (imported) return
   }
   return assist(user.id, from, text, origin, newTrip, thread)
+}
+
+// A photo on its own: a caption often follows a few seconds later (and the planner then deals with it). If none
+// comes, ask where it goes; the answer goes to the planner like any text.
+async function askWherePhotoGoes(userId: string, from: string, url: string, threadId: string) {
+  await new Promise(done => setTimeout(done, 12_000))
+  if (!await photoStillWaiting(userId, url)) return
+  await claimRecentPhotos(userId)
+  const question = 'Got your photo. Which place or trip should it go on?'
+  await appendExchange(threadId, '(Sent a photo.)', question)
+  await reply(from, question)
 }
 
 async function linkPhone(from: string, code: string) {
@@ -133,9 +151,10 @@ async function linkPhone(from: string, code: string) {
 }
 
 // A photo, screenshot or PDF sent by text: read like an attachment emailed to their Postcard address.
-// Returns 'unreadable' for a file it can't read (not a photo, screenshot or PDF), or 'preview' for what looks like a
-// link's preview part (no type, or plain bytes), for answer() to decide; otherwise it replies itself.
-async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean): Promise<'unreadable' | 'preview' | void> {
+// Returns 'unreadable' for a file it can't read (not a photo, screenshot or PDF), 'preview' for what looks like a
+// link's preview part (no type, or plain bytes), or the photo itself when it has no places in it, for answer() to
+// decide; otherwise it replies itself.
+async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean): Promise<'unreadable' | 'preview' | { photo: Buffer; type: string } | void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null)
   const type = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const buffer = response?.ok ? Buffer.from(await response.arrayBuffer()) : null
@@ -145,7 +164,10 @@ async function importMedia(userId: string, from: string, url: string, handle: st
     : /^image\/(jpeg|png|webp|gif|heic)$/.test(type) ? await extractFromImageBase64(buffer.toString('base64'), type === 'image/heic' ? 'image/jpeg' : type, prompt)
     : null
   if (!part) return !type || type === 'application/octet-stream' ? 'preview' : 'unreadable'
-  if (!await importParts(userId, from, [part], handle, origin, newTrip)) await reply(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
+  if (await importParts(userId, from, [part], handle, origin, newTrip)) return
+  // A photo with no bookings or places in it (the view, dinner): one to put on a place or the trip.
+  if (type.startsWith('image/')) return { photo: buffer, type }
+  await reply(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
 }
 
 async function importParts(userId: string, from: string, parts: ExtractedItinerary[], handle: string, origin: string, newTrip = false) {
@@ -258,7 +280,7 @@ async function routeText(text: string, thread: Thread, trips: { id: string; titl
   const tripList = trips.map(trip => `- ${trip.id}: ${trip.title} (${trip.visibility === 'draft' ? 'private plan' : 'posted'}${trip.with ? `, planning with ${trip.with}` : ''}${trip.datesFlexible ? '' : `, ${trip.startDate.toISOString().slice(0, 7)}`}; ${[...new Set(trip.destinations.map(d => d.name).filter(name => name !== 'Destination to decide'))].slice(0, 4).join(', ')})`).join('\n')
   const system = `Route a text message sent to Postcard, a travel app, to the right handler. Call route once.
 - lookup: ONLY simple factual lookups of saved data: listing their trips, what's in one of their trips, a friend's trips, what friends loved somewhere.
-- planner: everything else, and whenever unsure: any change to a trip (adding a place or a reservation, a forwarded booking, moving a place to another day or time, a second booking), planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
+- planner: everything else, and whenever unsure: any change to a trip (adding, removing or moving a place, a reservation or forwarded booking, a second booking, the trip's name, dates or length, planning its days, rating a place or notes on it, photos they sent, inviting someone to plan it, posting it), planning or ideas, recommendations, hotel rates or prices, availability, weather, events, tours, reservations, anything about options or decisions they discussed before, and replies to the planner's own question.
 - make_trip: they want the planner's latest suggested plan made into a trip ("add them", "make the trip", "looks good, book it in").
 trip_id: the trip the text is about, from their trips below, only if it names that trip or its place ("my Ischia trip") and only one of their trips fits (two Snowmass trips: null); a reply to the planner's question (dates, who's going, yes/no) is never about another trip: null.
 new_topic: true only when they clearly start something different from the conversation so far (a new destination or trip), or, with make_trip, when they want a new, separate trip rather than adding to the one that conversation is about ("make a new one").

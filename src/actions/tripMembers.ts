@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { after } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { auth } from '@/auth'
+import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { deliverNotification } from '@/lib/push'
@@ -13,7 +14,8 @@ import { taggedCopyId } from '@/lib/tripTags'
 // remove anyone. Joined members can change the plan (lib/tripAccess).
 
 type Result = { error?: string; success?: boolean; link?: string; tripId?: string }
-const me = async () => (await auth())?.user?.id ?? null
+// The signed-in person, or whoever server code is acting for (Text Postcard, lib/actingUser).
+const me = async () => actingUserId() ?? (await auth())?.user?.id ?? null
 const unavailable = 'This trip is unavailable.'
 
 function refresh(tripId: string) {

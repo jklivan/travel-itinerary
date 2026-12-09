@@ -1,6 +1,7 @@
 'use server'
 
 import { auth } from '@/auth'
+import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { canEdit } from '@/lib/tripAccess'
@@ -14,7 +15,7 @@ const usable = (urls: unknown): string[] | null => Array.isArray(urls) && urls.l
   && urls.every(url => typeof url === 'string' && url.length <= 4096 && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url))) ? [...new Set(urls as string[])] : null
 
 async function editableTrip(tripId: string) {
-  const userId = (await auth())?.user?.id
+  const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId || typeof tripId !== 'string') return null
   return prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { id: true } })
 }

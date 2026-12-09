@@ -1,6 +1,7 @@
 'use server'
 
 import { auth } from '@/auth'
+import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
 import { eventPhotos } from '@/lib/eventPhotos'
 import { revalidatePath } from 'next/cache'
@@ -11,8 +12,8 @@ import { releaseLater } from '@/lib/photoCleanup'
 type Edit = { kind: 'rating'; rating: number; recommendation?: PlaceRecommendation; notes?: string } | { kind: 'photos'; photos: string[]; expectedPhotos: string[] } | { kind: 'notes'; notes: string }
 
 export async function updatePlace(itemId: string, edit: Edit) {
-  const session = await auth()
-  if (!session?.user?.id) return { error: 'Please sign in to edit your trip.' }
+  const userId = actingUserId() ?? (await auth())?.user?.id
+  if (!userId) return { error: 'Please sign in to edit your trip.' }
   if (typeof itemId !== 'string' || !itemId || !edit || typeof edit !== 'object') return { error: 'Invalid place update.' }
   if (edit.kind === 'rating') {
     if (!Number.isInteger(edit.rating) || edit.rating < 0 || edit.rating > 5) return { error: 'Choose a rating from 1 to 5, or clear the rating.' }
@@ -27,7 +28,6 @@ export async function updatePlace(itemId: string, edit: Edit) {
     }
   } else return { error: 'Invalid place update.' }
   try {
-    const userId = session.user.id
     const owned = { id: itemId, destination: { itinerary: canEdit(userId) } }
     const item = await prisma.destItem.findFirst({ where: owned, select: { photoUrl: true, photoUrls: true, tags: true, destination: { select: { itineraryId: true, itinerary: { select: { userId: true } } } } } })
     if (!item) return { error: 'This place is unavailable or you don’t own this trip.' }
