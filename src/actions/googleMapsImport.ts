@@ -23,7 +23,7 @@ async function find(query: string, near?: { lat: number; lng: number }, radius =
   const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST', signal: AbortSignal.timeout(10_000),
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key(), 'X-Goog-FieldMask': 'places.displayName,places.types,places.addressComponents,places.location' },
-    body: JSON.stringify({ textQuery: query, pageSize: 1, ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius } } } : {}) }),
+    body: JSON.stringify({ textQuery: query, pageSize: 1, languageCode: 'en', ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius } } } : {}) }),
   }).catch(() => null)
   if (!response?.ok) return null
   const place = ((await response.json()) as { places?: { displayName?: { text?: string }; types?: string[]; addressComponents?: Component[]; location?: { latitude: number; longitude: number } }[] }).places?.[0]
