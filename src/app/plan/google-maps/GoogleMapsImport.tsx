@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { Upload } from 'lucide-react'
+import { ArrowUpRight, Upload } from 'lucide-react'
 import { readTakeoutFiles, splitTakeoutList, type LocatedPlace, type TakeoutList } from '@/lib/googleTakeout'
 import { findGoogleMapsPlaces, saveGoogleMapsTrip } from '@/actions/googleMapsImport'
 
@@ -10,6 +10,9 @@ import { findGoogleMapsPlaces, saveGoogleMapsTrip } from '@/actions/googleMapsIm
 // list's places are found on Google first; a list across several cities then asks whether it's one trip or one per
 // city (lib/googleTakeout splitTakeoutList), and only then are the trips saved.
 const BATCH = 100
+// Takeout with only Saved (lists) and Maps (your places) chosen, when Google honours the products in the address; the
+// steps say what to tick either way.
+const TAKEOUT = 'https://takeout.google.com/settings/takeout/custom/saved,local_actions'
 type Found = { list: string; located: LocatedPlace[]; missed: string[]; split: boolean; error?: string }
 type Done = { list: string; trips: { title: string; tripId?: string; added: number; error?: string }[]; missed: string[]; error?: string }
 // Split by city, or not: the trips a list becomes.
@@ -85,12 +88,14 @@ export default function GoogleMapsImport() {
   const total = (lists ?? []).filter(list => chosen.has(list.name)).reduce((sum, list) => sum + list.places.length, 0)
   return <div className="space-y-5">
     <section className="panel space-y-3 p-4">
-      <h2 className="type-title">1. Download your places from Google</h2>
+      <h2 className="type-title">1. Get your places from Google</h2>
+      <p className="text-sm text-muted">Works on your phone or a computer, signed in to the Google account with your lists.</p>
+      <a href={TAKEOUT} target="_blank" rel="noreferrer" className="btn btn-primary w-full">Open Google Takeout<ArrowUpRight size={18} /></a>
       <ol className="list-decimal space-y-1.5 pl-5 text-sm text-ink">
-        <li>On a computer, go to <a href="https://takeout.google.com" target="_blank" rel="noreferrer" className="font-semibold text-link underline">takeout.google.com</a>.</li>
-        <li>Click <b>Deselect all</b>, then tick <b>Saved</b> (your lists) and <b>Maps (your places)</b> (starred places and reviews).</li>
-        <li>Click <b>Next step</b>, then <b>Create export</b>. Google emails you a link in a few minutes.</li>
-        <li>Download the .zip, and choose it below.</li>
+        <li>Make sure only <b>Saved</b> (your lists) and <b>Maps (your places)</b> (starred places and reviews) are ticked. If more are, tap <b>Deselect all</b> and tick those two.</li>
+        <li>Tap <b>Next step</b>, then <b>Create export</b>. Google emails you within a few minutes.</li>
+        <li>Open that email on this phone (or computer) and tap <b>Download</b>. On an iPhone it goes to the Files app, in Downloads.</li>
+        <li>Come back here and choose it below.</li>
       </ol>
     </section>
     <section className="panel space-y-3 p-4">
@@ -98,7 +103,7 @@ export default function GoogleMapsImport() {
       <label className={`panel-dashed flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-cream ${lists?.length ? 'border-link' : ''}`}>
         <Upload size={18} className="shrink-0 text-link" />
         <span className="min-w-0"><span className="block break-words text-sm font-semibold text-link">{reading ? 'Reading…' : lists?.length ? `${lists.length} ${lists.length === 1 ? 'list' : 'lists'} found` : 'Choose the .zip'}</span>
-        <span className="block text-xs text-muted">Or the .csv and .json files inside it</span></span>
+        <span className="block text-xs text-muted">On an iPhone: Browse, then Downloads. Or the .csv and .json files inside it</span></span>
         <input type="file" multiple accept=".zip,.csv,.json,application/zip" disabled={reading || !!stage} onChange={event => void choose(Array.from(event.target.files ?? []))} className="sr-only" />
       </label>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
