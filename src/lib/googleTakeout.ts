@@ -6,6 +6,40 @@ import { unzipSync, strFromU8 } from 'fflate'
 // (app/plan/google-maps), so only the lists someone picks are sent on.
 export type TakeoutPlace = { name: string; note: string; address?: string; lat?: number; lng?: number; rating?: number }
 export type TakeoutList = { name: string; places: TakeoutPlace[] }
+// A place found on Google, with its town (actions/googleMapsImport).
+export type LocatedPlace = { name: string; note: string; rating?: number; town: string; country: string; type: string }
+
+// The trips a list becomes. A list named after a place ("Paris", "Italy 2023"), or whose places are all in one town,
+// stays one trip. A list across places ("Favorites", "Want to go") splits: each town with a few places (MIN) is its
+// own trip ("Favorites · Paris"); the towns left over go together by country ("Favorites · Italy") when there are a
+// few, and the rest into "Favorites · Other places". Biggest first.
+const MIN = 3
+export function splitTakeoutList(list: string, places: LocatedPlace[], listIsPlace: boolean): { title: string; places: LocatedPlace[] }[] {
+  if (!places.length) return []
+  const byTown = group(places, place => `${place.town}|${place.country}`)
+  if (listIsPlace || byTown.size === 1) return [{ title: list, places }]
+  const trips: { title: string; places: LocatedPlace[] }[] = []
+  const leftover: LocatedPlace[] = []
+  for (const town of byTown.values()) {
+    if (town.length >= MIN) trips.push({ title: `${list} · ${town[0].town}`, places: town })
+    else leftover.push(...town)
+  }
+  const rest: LocatedPlace[] = []
+  for (const country of group(leftover, place => place.country).values()) {
+    if (country.length >= MIN && country[0].country) trips.push({ title: `${list} · ${country[0].country}`, places: country })
+    else rest.push(...country)
+  }
+  if (rest.length) trips.push({ title: trips.length ? `${list} · Other places` : list, places: rest })
+  // Only one trip after all: just the list's name.
+  if (trips.length === 1) trips[0].title = list
+  return trips.sort((a, b) => b.places.length - a.places.length)
+}
+
+function group<T>(items: T[], key: (item: T) => string) {
+  const groups = new Map<string, T[]>()
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item])
+  return groups
+}
 
 export function readTakeoutFiles(files: { name: string; bytes: Uint8Array }[]): TakeoutList[] {
   const lists: TakeoutList[] = []

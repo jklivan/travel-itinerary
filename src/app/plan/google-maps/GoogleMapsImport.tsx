@@ -3,12 +3,13 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { Upload } from 'lucide-react'
-import { readTakeoutFiles, type TakeoutList } from '@/lib/googleTakeout'
-import { importGoogleMapsList } from '@/actions/googleMapsImport'
+import { readTakeoutFiles, splitTakeoutList, type LocatedPlace, type TakeoutList } from '@/lib/googleTakeout'
+import { findGoogleMapsPlaces, saveGoogleMapsTrip } from '@/actions/googleMapsImport'
 
-// The Takeout download is read here, in the browser; only the lists they tick are sent, 100 places at a time.
+// The Takeout download is read here, in the browser; only the lists they tick are sent, 100 places at a time. Each
+// list's places are found on Google first, so a list across several cities can become a trip per city.
 const BATCH = 100
-type Done = { list: string; tripId?: string; added: number; missed: string[]; error?: string }
+type Done = { list: string; trips: { title: string; tripId?: string; added: number; error?: string }[]; missed: string[]; error?: string }
 
 export default function GoogleMapsImport() {
   const [lists, setLists] = useState<TakeoutList[] | null>(null)
@@ -33,17 +34,29 @@ export default function GoogleMapsImport() {
     const picked = (lists ?? []).filter(list => chosen.has(list.name))
     const results: Done[] = []
     for (const [index, list] of picked.entries()) {
-      setStage(`Importing ${list.name} (${index + 1} of ${picked.length})…`)
-      const result: Done = { list: list.name, added: 0, missed: [] }
-      for (let start = 0; start < list.places.length && !result.error; start += BATCH) {
-        try {
-          const batch = await importGoogleMapsList({ requestId: crypto.randomUUID(), tripId: result.tripId, list: list.name, places: list.places.slice(start, start + BATCH) })
-          result.tripId ??= batch.tripId
-          result.added += batch.added ?? 0
-          result.missed.push(...(batch.missed ?? []))
-          if (batch.error && !batch.added) result.error = batch.error
-        } catch { result.error = 'The connection dropped. Try this list again.' }
-      }
+      const result: Done = { list: list.name, trips: [], missed: [] }
+      try {
+        setStage(`Finding ${list.name} on Google (${index + 1} of ${picked.length})…`)
+        const located: LocatedPlace[] = []
+        let listIsPlace = false
+        for (let start = 0; start < list.places.length && !result.error; start += BATCH) {
+          const found = await findGoogleMapsPlaces({ list: list.name, places: list.places.slice(start, start + BATCH) })
+          if (found.error && !found.located) result.error = found.error
+          located.push(...found.located ?? []); result.missed.push(...found.missed ?? [])
+          listIsPlace ||= !!found.listIsPlace
+        }
+        setStage(`Saving ${list.name} (${index + 1} of ${picked.length})…`)
+        for (const trip of result.error ? [] : splitTakeoutList(list.name, located, listIsPlace)) {
+          const saved: Done['trips'][number] = { title: trip.title, added: 0 }
+          for (let start = 0; start < trip.places.length && !saved.error; start += BATCH) {
+            const batch = await saveGoogleMapsTrip({ requestId: crypto.randomUUID(), tripId: saved.tripId, title: trip.title, places: trip.places.slice(start, start + BATCH) })
+            saved.tripId ??= batch.tripId; saved.added += batch.added ?? 0
+            if (batch.error) saved.error = batch.error
+          }
+          result.trips.push(saved)
+        }
+        if (!result.error && !located.length) result.error = 'None of these places could be found on Google.'
+      } catch { result.error = 'The connection dropped. Try this list again.' }
       results.push(result); setDone([...results])
     }
     setStage('')
@@ -72,7 +85,7 @@ export default function GoogleMapsImport() {
     </section>
     {!!lists?.length && <section className="panel space-y-3 p-4">
       <h2 className="type-title">3. Pick the lists to bring in</h2>
-      <p className="text-sm text-muted">Each list becomes a private trip named after it. Only you see it until you post it.</p>
+      <p className="text-sm text-muted">Each list becomes a private trip named after it; a list across several cities becomes one trip per city. Only you see them until you post them.</p>
       <ul className="space-y-2">{lists.map(list => <li key={list.name}>
         <label className="flex cursor-pointer items-center gap-3 text-sm text-ink">
           <input type="checkbox" checked={chosen.has(list.name)} disabled={!!stage} onChange={event => setChosen(current => { const next = new Set(current); if (event.target.checked) next.add(list.name); else next.delete(list.name); return next })} className="size-4 accent-ink" />
@@ -86,7 +99,11 @@ export default function GoogleMapsImport() {
     {!!done.length && <section className="panel space-y-3 p-4" aria-live="polite">
       <h2 className="type-title">Imported</h2>
       <ul className="space-y-3">{done.map(result => <li key={result.list} className="text-sm">
-        {result.tripId ? <Link href={`/plan/${result.tripId}`} className="font-semibold text-link">{result.list} · {result.added} {result.added === 1 ? 'place' : 'places'} →</Link> : <span className="font-semibold text-ink">{result.list}</span>}
+        <p className="font-semibold text-ink">{result.list}</p>
+        <ul className="mt-1 space-y-1">{result.trips.map(trip => <li key={trip.title}>
+          {trip.tripId ? <Link href={`/plan/${trip.tripId}`} className="text-link">{trip.title} · {trip.added} {trip.added === 1 ? 'place' : 'places'} →</Link> : <span className="text-ink">{trip.title}</span>}
+          {trip.error && <span className="block text-danger">{trip.error}</span>}
+        </li>)}</ul>
         {result.error && <p className="text-danger">{result.error}</p>}
         {!!result.missed.length && <p className="text-muted">Couldn’t find on Google: {result.missed.slice(0, 8).join(', ')}{result.missed.length > 8 ? ` and ${result.missed.length - 8} more` : ''}</p>}
       </li>)}</ul>
