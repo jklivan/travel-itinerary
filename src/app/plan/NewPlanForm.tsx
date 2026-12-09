@@ -111,7 +111,9 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
           const added = await importIntoPlan(result.id, importId.current, places, dates, splitFrom.current || undefined)
           if (added.error) { setError(`Your plan was saved, but the places couldn’t be added. ${added.error}`); return }
         }
-        router.push(`/plan/${result.id}`)
+        // A trip already taken, started empty: its first step is the import box (notes, bookings, screenshots), with
+        // Skip, rather than a blank trip (Jen, 12/9).
+        router.push(past && !places.length && !savePlace && !saveStory ? `/plan/${result.id}?import=1&first=1` : `/plan/${result.id}`)
       }
     } catch (caught) { setError(importing && caught instanceof Error && caught.message ? caught.message : 'Could not save. Your details are still here; please try again.') }
     finally { busy.current = false; setSaving(false); setStage('') }

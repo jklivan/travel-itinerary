@@ -13,7 +13,8 @@ import EmailItIn from '@/components/EmailItIn'
 
 // trip: the trip's dates, when it has them, for putting each booking on its day and spotting dates outside the trip.
 // initialFiles: dropped on the page or attached in the AI chat (lib/pendingImport); read straight away.
-export default function PlanImport({ tripId, destinations = [], trip = null, onClose, inboxAddress = null, initialFiles }: { tripId: string; inboxAddress?: string | null; initialFiles?: File[]; destinations?: { name: string; country: string | null }[]; trip?: { start: string; end: string } | null; onClose: () => void }) {
+// firstStep: a trip just made, before any places: the import box is its first step, with Skip instead of Close.
+export default function PlanImport({ tripId, destinations = [], trip = null, onClose, inboxAddress = null, initialFiles, firstStep = false }: { tripId: string; firstStep?: boolean; inboxAddress?: string | null; initialFiles?: File[]; destinations?: { name: string; country: string | null }[]; trip?: { start: string; end: string } | null; onClose: () => void }) {
   const router = useRouter()
   const [text, setText] = useState('')
   // Every imported place goes under this destination (the trip's, to start). Each card then shows the
@@ -121,7 +122,7 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
     finally { busy.current = false; setStage('') }
   }
   return <section className="panel my-5 space-y-4 p-4" aria-label="Import into this trip">
-    <div className="flex items-start justify-between gap-3"><div><h2 className="type-title">Add places from notes or files</h2><p className="mt-1 text-sm text-muted">Review the places, then add them to this trip. You can assign days whenever you’re ready.</p></div><button type="button" disabled={!!stage} onClick={onClose} className="min-h-11 px-2 text-sm text-link">Close</button></div>
+    <div className="flex items-start justify-between gap-3"><div><h2 className="type-title">{firstStep ? 'Have notes or bookings from this trip?' : 'Add places from notes or files'}</h2><p className="mt-1 text-sm text-muted">{firstStep ? 'Upload them or paste your notes, and Postcard finds the places. Nothing to import? Skip and add places yourself.' : 'Review the places, then add them to this trip. You can assign days whenever you’re ready.'}</p></div><button type="button" disabled={!!stage} onClick={onClose} className="min-h-11 px-2 text-sm text-link">{firstStep ? 'Skip' : 'Close'}</button></div>
     {!places.length ? <>
       <fieldset disabled={!!stage} className="space-y-4">
         <div className="space-y-2"><label className="block text-sm">Destination <span className="text-muted">(optional)</span><PlacesAutocomplete maxLength={160} value={typedDestination} onChange={value => { setTypedDestination(value); setDestination(destinations.find(d => d.name === value) ?? null) }} onSelect={(main, secondary) => { setTypedDestination([main, secondary].filter(Boolean).join(', ')); setDestination(null) }} type="destination" placeholder="City or area" className="field mt-2" /></label>

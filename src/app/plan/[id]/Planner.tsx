@@ -86,7 +86,7 @@ function postFormatOf(trip: Trip): 'guide' | 'day-trip' | 'itinerary' {
   return days >= 2 ? 'itinerary' : days === 1 ? 'day-trip' : 'guide'
 }
 
-export default function Planner({ trip, been = false, ai = null, audienceSuggestion, planDays = false, initialImport = false, initialDetails = false, initialPost = false, inboxAddress = null }: { trip: Trip; inboxAddress?: string | null; been?: boolean; ai?: TripAI | null; audienceSuggestion?: string; planDays?: boolean; initialImport?: boolean; initialDetails?: boolean; initialPost?: boolean }) {
+export default function Planner({ trip, been = false, ai = null, audienceSuggestion, planDays = false, initialImport = false, firstImport = false, initialDetails = false, initialPost = false, inboxAddress = null }: { trip: Trip; inboxAddress?: string | null; been?: boolean; ai?: TripAI | null; audienceSuggestion?: string; planDays?: boolean; initialImport?: boolean; firstImport?: boolean; initialDetails?: boolean; initialPost?: boolean }) {
   const router = useRouter()
   // A shared plan keeps itself up to date: every few seconds (while on screen) it checks whether anyone changed the
   // trip and, if so, refreshes in place (not while you're typing in a box, so nothing you're writing is lost).
@@ -161,6 +161,8 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   const [photosPrompt, setPhotosPrompt] = useState(false)
   const places = trip.destinations.flatMap(d => d.items.map(item => ({ ...item, destinationId: d.id, destinationName: d.name, destination: [d.name, d.country].filter(Boolean).join(', ') })))
   const planDaysShown = places.length > 0 && (places.some(p => p.day === null) || aiAfterDays)
+  // The friends' trips browser (/plan/[id]/friends) is the owner's.
+  const friendsShown = !!trip.viewerId && trip.isOwner !== false
   // Trip photos not on any place yet: the photo sorter's pile to tap into places.
   const photoPile = (trip.tripPhotos ?? []).filter(url => !places.some(place => place.photos.includes(url)))
   // Trips with more than one destination split their places under a heading for each.
@@ -182,6 +184,8 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     window.addEventListener(IMPORT_FILES_EVENT, take)
     return () => window.removeEventListener(IMPORT_FILES_EVENT, take)
   }, [])
+  // A just-made trip opens on its import box (NewPlanForm), scrolled to it.
+  useEffect(() => { if (firstImport) setTimeout(() => document.getElementById('plan-import-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }, [firstImport])
   // An empty plan, with nothing open yet: point at Import.
   const nudgeImport = !places.length && !importing && !adding && !sortingPhotos
   // The circles stay pinned while you scroll, but what they open sits under them at the top of the page. Scrolled
@@ -304,7 +308,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
       photos={[...new Set([trip.coverPhoto, ...(trip.tripPhotos ?? []), ...places.flatMap(place => place.photos)].filter((url): url is string => !!url))]} /></div>}
     <div className="mt-1"><details id="trip-details" open={initialDetails || undefined} className="scroll-mt-24"><summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-sm text-link [&::-webkit-details-marker]:hidden"><Pencil size={14} /><span className="font-semibold">Edit trip details</span><span className="text-muted">· name, dates, cover photo</span></summary><DetailsForm key={`${trip.title}:${trip.start}:${trip.end}`} trip={trip} /></details></div>
     {/* One row of compact actions, so the places start higher up the screen. */}
-    <div ref={actionsRef} className="sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid grid-cols-4 items-start gap-2 bg-paper px-1 py-2">
+    <div ref={actionsRef} className={`sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid ${friendsShown ? 'grid-cols-5' : 'grid-cols-4'} items-start gap-2 bg-paper px-1 py-2`}>
       {/* The whole trip's photos at once, then tap them into places. */}
       <button type="button" onClick={() => { setImporting(false); setSortingPhotos(false); setAdding(current => current?.at === 'top' ? null : { at: 'top' }) }} aria-expanded={adding?.at === 'top'} className={action}><span className={`${actionIcon} border-ink bg-ink text-white`}><Plus size={22} /></span>Add a place</button>
       <button type="button" aria-expanded={sortingPhotos} onClick={() => { setAdding(null); setImporting(false); setSortingPhotos(value => !value) }} className={action}><span className={`${actionIcon} border-line bg-card text-ink`}><ImagePlus size={22} strokeWidth={1.75} /></span>Add photos</button>
@@ -313,6 +317,8 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
         {nudgeImport && <><span aria-hidden="true" className="absolute -inset-x-2 -top-2 bottom-[-0.5rem] -z-10 rounded-full bg-mist" />
           <span className="absolute bottom-full left-1/2 z-10 mb-0 w-44 -translate-x-1/2 rounded-2xl bg-mist px-3 py-1.5 text-center text-xs font-medium leading-snug text-link shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[7px] after:border-t-[7px] after:border-x-transparent after:border-t-mist">Have an itinerary or notes? Import them here.</span></>}
         <span className={`${actionIcon} ${nudgeImport ? 'border-mist-line bg-mist text-link' : 'border-line bg-card text-ink'}`}><FileDown size={22} strokeWidth={1.75} /></span>Import notes or files</button>
+      {/* Friends' trips to the same places, to copy places from (Jen, 12/9: it was only inside Add a place). */}
+      {friendsShown && <Link href={`/plan/${trip.id}/friends`} className={action}><span className={`${actionIcon} border-line bg-card text-ink`}><Users size={22} strokeWidth={1.75} /></span>Friends’ trips</Link>}
       {/* Send (the share icon): the trip's link by Messages, WhatsApp…, view-only while private. Plan with AI is the
           chat below (Chat with AI about this trip); someone who joined the trip opens it on its own page instead. */}
       {ai ? <SendTripButton tripId={trip.id} title={trip.title} className={action} iconClassName={`${actionIcon} border-line bg-card text-ink`} />
@@ -332,7 +338,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     {addForm('top')}
     {/* Photos can be added before places: they wait on the trip until they're tapped into places. */}
     {sortingPhotos && <PhotoSorter tripId={trip.id} places={places} initialPile={photoPile} startOpen onClose={() => setSortingPhotos(false)} />}
-    {importing && <div id="plan-import-panel"><PlanImport key={importFiles?.key ?? 'import'} initialFiles={importFiles?.files} tripId={trip.id} inboxAddress={inboxAddress} trip={trip.start && trip.end ? { start: trip.start, end: trip.end } : null} destinations={destinations.filter(d => d.name !== 'Destination to decide').map(d => ({ name: d.name, country: d.country }))} onClose={() => { setImporting(false); setImportFiles(null) }} /></div>}
+    {importing && <div id="plan-import-panel"><PlanImport key={importFiles?.key ?? 'import'} firstStep={firstImport && !importFiles} initialFiles={importFiles?.files} tripId={trip.id} inboxAddress={inboxAddress} trip={trip.start && trip.end ? { start: trip.start, end: trip.end } : null} destinations={destinations.filter(d => d.name !== 'Destination to decide').map(d => ({ name: d.name, country: d.country }))} onClose={() => { setImporting(false); setImportFiles(null) }} /></div>}
     </div>
     <div role="tablist" aria-label="Trip view" className="tabs mb-4 mt-1">{(['places', 'itinerary', 'map'] as const).map(value => <button key={value} role="tab" id={`${value}-tab`} aria-controls="trip-panel" aria-selected={tab === value} onClick={() => { setTab(value); if (value === 'map') setMapOpened(true) }} className="tab">{value === 'places' ? 'Places' : value === 'map' ? 'Map' : 'Itinerary'}</button>)}</div>
     <section role="tabpanel" id="trip-panel" aria-labelledby={`${tab}-tab`}>
