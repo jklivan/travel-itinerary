@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Upload } from 'lucide-react'
+import { MapPinned, Upload } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { readFileForUpload, fetchExtraction, isImageFile } from '@/lib/importFiles'
 import { importedPlaces, type ImportedPlace } from '@/lib/planImport'
@@ -142,6 +143,8 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
       {stage && <div role="status" className="-mt-1 text-sm"><span className="text-shimmer font-semibold">{stage}</span>
         <span className="mt-0.5 block text-xs text-muted">Long documents can take a minute.<button type="button" onClick={() => controller.current?.abort()} className="ml-3 min-h-9 text-link underline">Cancel</button></span></div>}
       <EmailItIn address={inboxAddress} back={`/plan/${tripId}?import=1`} />
+      {/* Google Maps lists (a Takeout download) each make their own trip. */}
+      <Link href="/plan/google-maps" className="flex items-center gap-1.5 text-sm font-semibold text-link"><MapPinned size={16} />Saved places in Google Maps? Import your lists</Link>
     </> : <>
       {suggested && <label className="panel-hint flex items-start gap-3 p-3 text-sm"><input type="checkbox" checked={useDates} onChange={event => setUseDates(event.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
         <span>{trip ? 'Stretch the trip to ' : 'Set the trip’s dates to '}<strong>{formatDate(suggested.start)} – {formatDate(suggested.end)}</strong> ({tripDay(suggested.end, suggested.start)} days), {trip ? 'so the bookings just outside it get a day too. Places already on a day keep their date.' : 'from these bookings, so each one goes on its day.'}</span></label>}

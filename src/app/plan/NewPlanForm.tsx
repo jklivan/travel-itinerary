@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Compass, CalendarDays, ChevronDown, Plus, Upload, X } from 'lucide-react'
+import { Compass, CalendarDays, ChevronDown, MapPinned, Plus, Upload, X } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { copyStoryToPlan } from '@/actions/stories'
 import PlacesAutocomplete from '@/components/PlacesAutocomplete'
@@ -136,6 +136,8 @@ export default function NewPlanForm({ savePlace, saveStory, past = false, initia
         {/* While it reads: what it's on, with the shared "working on it" shimmer, so it's clear it hasn't stalled. */}
         {stage && <p role="status" className="-mt-1 text-sm"><span className="text-shimmer font-semibold">{stage}</span><span className="mt-0.5 block text-xs text-muted">Long documents can take a minute.</span></p>}
         <EmailItIn address={inboxAddress} back={past ? '/plan?from=post&import=1' : '/plan?import=1'} />
+        {/* Google Maps lists (a Takeout download) each make their own trip. */}
+        <Link href="/plan/google-maps" className="flex items-center gap-1.5 text-sm font-semibold text-link"><MapPinned size={16} />Saved places in Google Maps? Import your lists</Link>
         </div>
       </fieldset>}
     <div hidden={importOpen} className="space-y-5">
