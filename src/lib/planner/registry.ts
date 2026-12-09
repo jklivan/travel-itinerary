@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk'
-import { friendsPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool } from './tools/places'
+import { friendsPlaces, postcardPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool } from './tools/places'
 import { weatherTool, localEventsTool, hotelPrices } from './tools/conditions'
 import { toursTool, tourDetailsTool } from './tools/tours'
 import { listTrips, getTrip, addPlaces } from './tools/trips'
@@ -11,7 +11,7 @@ import { fail, type PlannerTool, type ToolContext, type ToolResult } from './typ
 // Every tool the trip planner agent can use, in one place. The chat route picks which to offer (all read-only ones
 // by default; writing ones once there's a confirm step).
 export const PLANNER_TOOLS: PlannerTool[] = [
-  friendsPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool,
+  friendsPlaces, postcardPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool,
   hotelPrices, toursTool, tourDetailsTool, weatherTool, localEventsTool,
   listTrips, getTrip, addPlaces,
   setReminder, listReminders, cancelReminder, readChat,

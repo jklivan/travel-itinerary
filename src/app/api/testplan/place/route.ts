@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
+import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import { eventPhotos } from '@/lib/eventPhotos'
 import { matchesPlace, type PhotoAttribution } from '@/lib/placePhoto'
 
@@ -51,9 +52,10 @@ export async function GET(request: NextRequest) {
   const reply = (data: unknown) => Response.json(data, { headers: { 'Cache-Control': 'private, max-age=600' } })
 
   if (itemId) {
-    // Only your own trips, or published trips of people you follow — the same data the chat was given.
+    // Only your own trips, or posted ones (friends' and other Postcard travelers', as in Explore) — the places the
+    // chat can credit.
     const item = await prisma.destItem.findFirst({
-      where: { id: itemId, destination: { itinerary: { OR: [{ userId }, { visibility: 'public', user: { followers: { some: { followerId: userId, status: 'accepted' } } } }] } } },
+      where: { id: itemId, destination: { itinerary: { OR: [{ userId }, { visibility: 'public', userId: { notIn: hiddenAccountsFor(userId) } }] } } },
       include: { destination: { include: { itinerary: { select: { id: true, title: true, userId: true, visibility: true, user: { select: { name: true } } } } } } },
     })
     if (!item) return Response.json({ error: 'This place is no longer available.' }, { status: 404 })

@@ -4,7 +4,7 @@ import { after } from 'next/server'
 import { auth } from '@/auth'
 import { actingUserId } from '@/lib/actingUser'
 import { prisma } from '@/lib/prisma'
-import { loadPlanningContext } from '@/lib/testplanContext'
+import { loadPlanningContext, type ContextItem } from '@/lib/testplanContext'
 import { cleanPreferences, describePreferences } from '@/lib/travelPreferences'
 import { describeTravelers, usualTravelers } from '@/lib/usualTravelers'
 import type { Prisma } from '@/generated/prisma/client'
@@ -20,13 +20,13 @@ export const maxDuration = 300
 const client = new Anthropic()
 
 // The planner's lookups in the chat (lib/planner). Friends' places and the traveler's own trips are already in the
-// travel data.
-const CHAT_TOOLS = ['search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
+// travel data; other Postcard travelers' favourites come from postcard_places, after those.
+const CHAT_TOOLS = ['postcard_places', 'search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
 // Changing a trip (lib/planner/tools/tripEdits): only in the person's text thread, where a text like "add our Toro
 // reservation Monday at 6:15" is an instruction, not a planning question.
 const EDIT_TOOLS = ['trip_places', 'move_place', 'add_visit', 'add_place']
 const STATUS: Record<string, string> = {
-  trip_places: 'Reading your trip…', move_place: 'Updating your trip…', add_visit: 'Updating your trip…', add_place: 'Updating your trip…',
+  postcard_places: 'Checking what Postcard travelers loved…', trip_places: 'Reading your trip…', move_place: 'Updating your trip…', add_visit: 'Updating your trip…', add_place: 'Updating your trip…',
   search_places: 'Searching for places…', place_details: 'Checking place details…', opening_hours: 'Checking opening hours…',
   travel_time: 'Working out travel times…', weather: 'Checking the weather…', hotel_prices: 'Checking live hotel prices…',
   local_events: 'Looking for events…', tours: 'Finding tours and tickets…', tour_details: 'Checking tour details…', read_chat: 'Reading your earlier chat…', set_reminder: 'Setting your reminder…', list_reminders: 'Checking your reminders…', cancel_reminder: 'Cancelling the reminder…',
@@ -44,6 +44,7 @@ const INSTRUCTIONS = `You are Postcard's trip planner, inside Postcard, a travel
 You're helping the user plan a new trip. Below is everything they and their friends have logged: trips, places, star ratings (1-5) and personal notes.
 
 How to help:
+- After friends, other Postcard travelers: when you recommend places in a destination where their friends have logged few places (fewer than about eight), call postcard_places for it, once, and include the best fits for this traveler, with source "friend", the place's id as sourceItemId and the traveler as friendName. They aren't the user's friends: in "why" say who they are ("Maria, a Postcard traveler, gave it 5 stars"). Friends' picks still come first.
 - Lead with what their friends (and the user themselves) actually loved. Name the friend, and quote or paraphrase their note when it helps. High ratings and enthusiastic notes are the strongest signal; low ratings are warnings worth mentioning.
 - Always mix in new places that are not in the travel data, marked as source "claude" — even when friends have logged plenty. For every destination you suggest, include at least one place to stay, two things to do and two places to eat that nobody in the data has been to, alongside the friends' picks. When the data has little or nothing for a destination, say so plainly and make the whole suggestion from your own picks.
 - Only recommend real, specific places (a named hotel, restaurant, sight), not generic advice. Every place must be open and operating today: never recommend a place that has closed (permanently or for now), or been renamed or replaced; when you aren't sure a place still operates, pick another. Never recommend anything in <closed_places>. Keep "why" to one or two sentences.
@@ -82,8 +83,8 @@ How to help:
 
 For each recommendation:
 - source "friend" = from a friend's trip, "you" = from the user's own past trip, "claude" = your own suggestion.
-- sourceItemId = the bracketed id of the place in the data below when source is "friend" or "you"; otherwise "".
-- friendName = the friend's name when source is "friend"; otherwise "".
+- sourceItemId = the bracketed id of the place in the data below (or its id from postcard_places) when source is "friend" or "you"; otherwise "".
+- friendName = the friend's (or Postcard traveler's) name when source is "friend"; otherwise "".
 - destination = the city or area; country = the country.
 - price = for a hotel you priced with hotel_prices, e.g. "from $420/night · Jun 3–7", or "from $780/night · 2 rooms · Jun 3–7" for more than one room; otherwise "".
 - A trip with a length (they gave one, it follows from their dates, or you suggested it) gets a day-by-day itinerary, not a list by category: a sentence or two of overview, then Day 1 to the last day, a line or two each (where you are, what you do, where you eat), and every recommendation on its day.
@@ -146,6 +147,15 @@ const schema = {
 }
 
 type RawRecommendation = { name: string; type: 'hotel' | 'food_drink' | 'activity'; destination: string; country: string; tripOption: string; day?: number; why: string; price?: string; source: 'friend' | 'you' | 'claude'; sourceItemId: string; friendName: string }
+
+// The places postcard_places returned, added to what cards can credit (only places in posted trips).
+async function addTravelerPlaces(items: Map<string, ContextItem>, content: string) {
+  const ids = (() => { try { return (JSON.parse(content) as { places?: { id?: string }[] }).places?.flatMap(place => place.id ?? []) ?? [] } catch { return [] } })()
+  if (!ids.length) return
+  const found = await prisma.destItem.findMany({ where: { id: { in: ids }, destination: { itinerary: { visibility: 'public' } } },
+    select: { id: true, name: true, type: true, placeId: true, lat: true, lng: true, destination: { select: { name: true, country: true, itinerary: { select: { id: true, user: { select: { name: true } } } } } } } })
+  for (const item of found) items.set(item.id, { id: item.id, name: item.name, type: item.type, placeId: item.placeId, lat: item.lat, lng: item.lng, destination: item.destination.name, country: item.destination.country, tripId: item.destination.itinerary.id, owner: item.destination.itinerary.user.name, mine: false })
+}
 
 export async function POST(request: Request) {
   // A text to Postcard (lib/textPostcard) runs this as the person who sent it; otherwise it's whoever is signed in.
@@ -254,6 +264,8 @@ export async function POST(request: Request) {
       if (allowed && earlier.length) allowed.add('read_chat')
       // Likewise reminders, when they ask for one (or say yes to the offer of one).
       if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
+      // Other Postcard travelers' favourites, after friends', whenever it recommends places somewhere.
+      if (allowed) allowed.add('postcard_places')
       const texting = chat?.channel === 'text'
       if (allowed && texting) for (const tool of EDIT_TOOLS) allowed.add(tool)
       // The weather it needs is fetched here straight away, rather than costing the planner a round of lookups.
@@ -353,6 +365,8 @@ export async function POST(request: Request) {
             : await runPlannerTool(call.name, call.input, { userId: owner, tripId: trip ? tripId : null, origin }, { writes: texting && EDIT_TOOLS.includes(call.name) })
           // What actually changed, for the text (lib/textPostcard): only what a tool did, never what the reply says.
           if (!result.isError && EDIT_TOOLS.includes(call.name)) { const done = (() => { try { return JSON.parse(result.content) as { done?: string; url?: string } } catch { return null } })(); if (done?.done) changed.push({ text: done.done, url: done.url ?? '' }) }
+          // Picks from other Postcard travelers become cards crediting them, like friends' places in the travel data.
+          if (!result.isError && call.name === 'postcard_places') await addTravelerPlaces(context.items, result.content)
           if (result.isError) console.warn('[planner] tool error', call.name, result.content.slice(0, 300))
           return { type: 'tool_result' as const, tool_use_id: call.id, content: result.content, ...(result.isError ? { is_error: true } : {}) }
         }))

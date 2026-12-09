@@ -21,7 +21,26 @@ export const friendsPlaces: PlannerTool = {
     const destination = text(input.destination, 120)
     if (!destination) return fail('Name a destination.')
     const places = await postedPlaces(userId, destination, { friends: true, type: String(input.type ?? ''), minRating: int(input.min_rating, 1, 5) })
-    return ok(places.length ? { count: places.length, places: places.slice(0, 60).map(place => ({ ...place, trip_id: undefined })) } : `None of the traveler’s friends have posted places for ${destination} yet.`)
+    return ok(places.length ? { count: places.length, places: places.slice(0, 60).map(place => ({ ...place, id: undefined, trip_id: undefined })) } : `None of the traveler’s friends have posted places for ${destination} yet.`)
+  },
+}
+
+// After friends: places other Postcard travelers (people the traveler doesn't follow) rated 4-5 stars, best first.
+// The chat (api/testplan/chat) turns a pick from here into a card crediting that traveler, by its id.
+export const postcardPlaces: PlannerTool = {
+  name: 'postcard_places',
+  description: 'Places other Postcard travelers (people the traveler doesn’t follow) rated 4 or 5 stars for a destination, with their notes, trip and id. Their friends’ places are already in the travel data; use this after those, for a destination you’re recommending places in.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['destination'], properties: {
+    destination: { type: 'string', description: 'Town, region or country, e.g. "Paris" or "Amalfi Coast".' },
+    type: { type: 'string', enum: TYPES, description: 'Only hotels, food_drink, activity or transport.' },
+  } },
+  async run(input, { userId }) {
+    const destination = text(input.destination, 120)
+    if (!destination) return fail('Name a destination.')
+    const places = await postedPlaces(userId, destination, { friends: false, type: String(input.type ?? ''), minRating: 4 })
+    return ok(places.length
+      ? { count: places.length, places: places.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 40).map(place => ({ id: place.id, name: place.name, type: place.type, rating: place.rating, notes: place.notes, where: place.where, traveler: place.friend, trip: place.trip })) }
+      : `No other Postcard travelers have rated places in ${destination} 4 stars or more yet.`)
   },
 }
 
@@ -33,10 +52,10 @@ export async function postedPlaces(userId: string, destination: string, { friend
   const following = { followers: { some: { followerId: userId, status: 'accepted' } } }
   const trips = await prisma.itinerary.findMany({ where: { visibility: 'public', userId: { notIn: [userId, ...hiddenAccountsFor(userId)] }, user: friends ? following : { NOT: following },
     destinations: { some: { OR: [{ name: where }, { country: where }] } } }, take: 40, orderBy: { createdAt: 'desc' },
-    select: { id: true, title: true, user: { select: { name: true } }, destinations: { where: { OR: [{ name: where }, { country: where }] }, select: { name: true, country: true, items: { select: { name: true, type: true, rating: true, notes: true, tags: true, placeId: true } } } } } })
+    select: { id: true, title: true, user: { select: { name: true } }, destinations: { where: { OR: [{ name: where }, { country: where }] }, select: { name: true, country: true, items: { select: { id: true, name: true, type: true, rating: true, notes: true, tags: true, placeId: true } } } } } })
   return trips.flatMap(trip => trip.destinations.flatMap(stop => withoutPrivateTransport(stop.items)
     .filter(item => (!only || item.type === only) && (!minRating || (item.rating ?? 0) >= minRating) && !item.tags.includes('__option'))
-    .map(item => ({ name: item.name, type: item.type, rating: item.rating, notes: item.notes?.slice(0, 300) || undefined, where: [stop.name, stop.country].filter(Boolean).join(', '), friend: trip.user.name, trip: trip.title, trip_id: trip.id, place_id: item.placeId ?? undefined }))))
+    .map(item => ({ id: item.id, name: item.name, type: item.type, rating: item.rating, notes: item.notes?.slice(0, 300) || undefined, where: [stop.name, stop.country].filter(Boolean).join(', '), friend: trip.user.name, trip: trip.title, trip_id: trip.id, place_id: item.placeId ?? undefined }))))
 }
 
 export const searchPlacesTool: PlannerTool = {
