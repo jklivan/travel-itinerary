@@ -73,6 +73,9 @@ export async function importGoogleMapsList(input: { requestId: string; tripId?: 
     const made = await startPlan(form)
     if (made.error || !made.id) return { error: made.error ?? 'Couldn’t make the trip.' }
     tripId = made.id
+    // Its first stop gets its country now, so the places there go under it rather than a second "Paris".
+    const first = located.find(({ found }) => found.town === form.get('destination'))?.found
+    if (first?.country) await prisma.destination.updateMany({ where: { itineraryId: tripId, name: first.town, country: null }, data: { country: first.country } })
   }
   const rating = (value: unknown) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 5 ? value as number : null
   const imported: ImportedPlace[] = located.map(({ place, found }) => ({
