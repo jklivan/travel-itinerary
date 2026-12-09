@@ -65,6 +65,8 @@ export const updateTrip: PlannerTool = {
     const form = new FormData()
     form.set('title', name || current.title)
     form.set('audience', current.audience)
+    // The trip page's form always sends both dates (empty for none).
+    form.set('startDate', ''); form.set('endDate', '')
     if (start && end) { form.set('startDate', start); form.set('endDate', end); form.set('durationDays', String(Math.round((Date.parse(end) - Date.parse(start)) / DAY) + 1)) }
     else if (input.no_dates !== true && !current.datesFlexible) { form.set('startDate', iso(current.startDate)!); form.set('endDate', iso(current.endDate)!) }
     // A length that doesn't fit the dates moves the end date.

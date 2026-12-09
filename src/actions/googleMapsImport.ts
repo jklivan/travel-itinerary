@@ -67,6 +67,8 @@ export async function importGoogleMapsList(input: { requestId: string; tripId?: 
     const towns = new Map<string, number>()
     for (const { found } of located) towns.set(found.town, (towns.get(found.town) ?? 0) + 1)
     const form = new FormData()
+    // Every field the new-trip form sends, even empty ones (no dates, who it's for left to them).
+    for (const field of ['audience', 'startDate', 'endDate']) form.set(field, '')
     form.set('title', list); form.set('destination', [...towns.entries()].sort((a, b) => b[1] - a[1])[0][0]); form.set('clientId', randomUUID()); form.set('format', 'guide')
     const made = await startPlan(form)
     if (made.error || !made.id) return { error: made.error ?? 'Couldn’t make the trip.' }
