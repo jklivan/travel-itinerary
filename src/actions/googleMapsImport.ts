@@ -58,6 +58,13 @@ export async function findGoogleMapsPlaces(input: { list: string; places: Takeou
       return { place, found: await find(query, own ?? near, own ? 500 : 30_000) }
     })))
   }
+  // Each town's English name, looked up once on its own: addresses keep the local one (Italian addresses say Roma).
+  const english = new Map<string, string>()
+  for (const found of new Map(results.flatMap(({ found }) => found?.town ? [[`${found.town}|${found.country}`, found] as const] : [])).values()) {
+    const town = await find(`${found.town}, ${found.country}`)
+    english.set(`${found.town}|${found.country}`, town?.name && town.types.some(type => /^(locality|postal_town|administrative_area_level_\d|sublocality.*)$/.test(type)) ? town.name : found.town)
+  }
+  for (const result of results) if (result.found?.town) result.found.town = english.get(`${result.found.town}|${result.found.country}`) ?? result.found.town
   const stars = (value: unknown) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 5 ? { rating: value as number } : {}
   return {
     located: results.flatMap(({ place, found }) => found?.town ? [{ name: (found.name || place.name).trim().slice(0, 240), note: typeof place.note === 'string' ? place.note.trim().slice(0, 2000) : '', ...stars(place.rating), town: found.town.slice(0, 160), country: found.country.slice(0, 160), type: typeOf(found.types) }] : []),
