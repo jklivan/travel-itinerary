@@ -1,7 +1,7 @@
 'use client'
 
 import { shareUrl } from '@/lib/publicUrl'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Link2, UserPlus, X } from 'lucide-react'
 import UserAvatar from './UserAvatar'
@@ -12,7 +12,8 @@ type Person = { id: string; name: string; image: string | null; status: string }
 
 // Who's planning a trip together (#116), under its title: faces, then Invite (the creator) or Leave (everyone else).
 // Invite opens friends to invite, a link to share, and the people already on it (the creator can remove them).
-export default function TripPeople({ tripId, people, isOwner, viewerId }: { tripId: string; people: Person[]; isOwner: boolean; viewerId: string }) {
+// beside: shown after People in the same row (the planner's Send).
+export default function TripPeople({ tripId, people, isOwner, viewerId, beside }: { tripId: string; people: Person[]; isOwner: boolean; viewerId: string; beside?: ReactNode }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [friends, setFriends] = useState<{ id: string; name: string; image: string | null }[] | null>(null)
@@ -64,6 +65,7 @@ export default function TripPeople({ tripId, people, isOwner, viewerId }: { trip
       {isOwner
         ? <button type="button" onClick={() => void show()} aria-expanded={open} className="chip"><UserPlus size={14} />{people.length > 1 ? 'People' : 'Plan together'}</button>
         : <button type="button" onClick={() => setLeaving(true)} className="chip">Leave trip</button>}
+      {beside}
     </div>
     {leaving && <div className="panel-inset mt-2 space-y-2 p-3 text-sm">
       <p>Leave this trip? It comes off your plans; the others keep planning it.</p>

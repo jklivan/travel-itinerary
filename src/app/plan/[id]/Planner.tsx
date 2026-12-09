@@ -299,8 +299,10 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     <h1 className="trip-title mt-1 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}</h1>
     {/* Group trips: who's planning it, and Invite (the creator) or Leave. */}
     {/* A trip you've been on (and not planned as a group): tag who went with you (#212), instead of Plan together. */}
-    {trip.viewerId && been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined') ? <TripTags tripId={trip.id} />
-      : trip.viewerId && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1) && <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} />}
+    {/* Send (the share icon): the trip's link by Messages, WhatsApp…, view-only while private; beside People, the same size. */}
+    {trip.viewerId && been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined') ? <><TripTags tripId={trip.id} /><div className="mt-2 flex"><SendTripButton pill tripId={trip.id} title={trip.title} /></div></>
+      : trip.viewerId && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1) ? <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} beside={<SendTripButton pill tripId={trip.id} title={trip.title} />} />
+      : <div className="mt-2 flex"><SendTripButton pill tripId={trip.id} title={trip.title} /></div>}
     {/* A posted trip keeps showing where it is and what it's posted with (budget, who it's for, tags), as on its page. */}
     {trip.visibility !== 'draft' && <div className="mt-2 [&>*:last-child]:mb-0"><TripDescriptors trip={trip} /></div>}
     {/* A posted trip can go on Instagram as a picture (its link opens for anyone). */}
@@ -308,21 +310,19 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
       photos={[...new Set([trip.coverPhoto, ...(trip.tripPhotos ?? []), ...places.flatMap(place => place.photos)].filter((url): url is string => !!url))]} /></div>}
     <div className="mt-1"><details id="trip-details" open={initialDetails || undefined} className="scroll-mt-24"><summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-sm text-link [&::-webkit-details-marker]:hidden"><Pencil size={14} /><span className="font-semibold">Edit trip details</span><span className="text-muted">· name, dates, cover photo</span></summary><DetailsForm key={`${trip.title}:${trip.start}:${trip.end}`} trip={trip} /></details></div>
     {/* One row of compact actions, so the places start higher up the screen. */}
-    <div ref={actionsRef} className={`sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid ${friendsShown ? 'grid-cols-5' : 'grid-cols-4'} items-start gap-2 bg-paper px-1 py-2`}>
+    <div ref={actionsRef} className={`sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid ${['grid-cols-3', 'grid-cols-4', 'grid-cols-5'][Number(friendsShown) + Number(!ai)]} items-start gap-2 bg-paper px-1 py-2`}>
       {/* The whole trip's photos at once, then tap them into places. */}
       <button type="button" onClick={() => { setImporting(false); setSortingPhotos(false); setAdding(current => current?.at === 'top' ? null : { at: 'top' }) }} aria-expanded={adding?.at === 'top'} className={action}><span className={`${actionIcon} border-ink bg-ink text-white`}><Plus size={22} /></span>Add a place</button>
+      {/* Friends' trips to the same places, to copy places from: second, as it matters most after adding (Jen, 12/9). */}
+      {friendsShown && <Link href={`/plan/${trip.id}/friends`} className={action}><span className={`${actionIcon} border-line bg-card text-ink`}><Users size={22} strokeWidth={1.75} /></span>Browse friends’ trips</Link>}
       <button type="button" aria-expanded={sortingPhotos} onClick={() => { setAdding(null); setImporting(false); setSortingPhotos(value => !value) }} className={action}><span className={`${actionIcon} border-line bg-card text-ink`}><ImagePlus size={22} strokeWidth={1.75} /></span>Add photos</button>
       {/* A new, empty plan points at Import: an itinerary or notes you already have become its places. */}
       <button type="button" onClick={() => { setAdding(null); setSortingPhotos(false); setImporting(true) }} aria-expanded={importing} aria-controls="plan-import-panel" className={`${action} relative`}>
         {nudgeImport && <><span aria-hidden="true" className="absolute -inset-x-2 -top-2 bottom-[-0.5rem] -z-10 rounded-full bg-mist" />
           <span className="absolute bottom-full left-1/2 z-10 mb-0 w-44 -translate-x-1/2 rounded-2xl bg-mist px-3 py-1.5 text-center text-xs font-medium leading-snug text-link shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[7px] after:border-t-[7px] after:border-x-transparent after:border-t-mist">Have an itinerary or notes? Import them here.</span></>}
         <span className={`${actionIcon} ${nudgeImport ? 'border-mist-line bg-mist text-link' : 'border-line bg-card text-ink'}`}><FileDown size={22} strokeWidth={1.75} /></span>Import notes or files</button>
-      {/* Friends' trips to the same places, to copy places from (Jen, 12/9: it was only inside Add a place). */}
-      {friendsShown && <Link href={`/plan/${trip.id}/friends`} className={action}><span className={`${actionIcon} border-line bg-card text-ink`}><Users size={22} strokeWidth={1.75} /></span>Friends’ trips</Link>}
-      {/* Send (the share icon): the trip's link by Messages, WhatsApp…, view-only while private. Plan with AI is the
-          chat below (Chat with AI about this trip); someone who joined the trip opens it on its own page instead. */}
-      {ai ? <SendTripButton tripId={trip.id} title={trip.title} className={action} iconClassName={`${actionIcon} border-line bg-card text-ink`} />
-      : <Link href={`/testplan?trip=${trip.id}&from=planner`} className={action}><span className={`${actionIcon} border-mist-line bg-mist text-ink`}><Sparkles size={22} strokeWidth={1.75} /></span>Plan with AI</Link>}
+      {/* Plan with AI is the chat below (Chat with AI about this trip); someone who joined the trip opens it on its own page instead. */}
+      {!ai && <Link href={`/testplan?trip=${trip.id}&from=planner`} className={action}><span className={`${actionIcon} border-mist-line bg-mist text-ink`}><Sparkles size={22} strokeWidth={1.75} /></span>Plan with AI</Link>}
     </div>
     {/* The trip's AI, side by side: the chat (every trip has it) and day planning, which fills in the places without
       a day (a suggestion to review first). Day planning shows only while some places have no day; no re-planning the
