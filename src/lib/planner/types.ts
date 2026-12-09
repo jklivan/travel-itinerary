@@ -8,6 +8,8 @@ export type ToolContext = {
   // Postcard's own address, for links in results.
   origin: string
   signal?: AbortSignal
+  // Only say what a tool that changes a trip would do, without doing it (Text Postcard asks the person first).
+  dryRun?: boolean
 }
 
 export type ToolResult = { content: string; isError?: boolean }

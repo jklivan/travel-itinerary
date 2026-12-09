@@ -15,6 +15,8 @@ import { notBlocked } from '@/lib/blockFilter'
 import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import { canEdit } from '@/lib/tripAccess'
 import { keepTextPhoto, claimRecentPhotos, photoStillWaiting } from '@/lib/textPhotos'
+import { runPlannerTool } from '@/lib/planner/registry'
+import type { Proposal } from '@/app/api/testplan/chat/route'
 import type { ImportedPlace } from '@/lib/planImport'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Prisma } from '@/generated/prisma/client'
@@ -115,15 +117,69 @@ async function answer(userId: string, from: string, text: string, event: Incomin
     }
   }
   if (!text) return
-  // Photos sent with this text, or just before it: the planner is told, so "this is from Toro" puts them there.
-  const photos = await claimRecentPhotos(user.id)
-  if (photos) text = `(Sent with ${photos === 1 ? 'a photo' : `${photos} photos`}.) ${text}`
-  // A pasted itinerary or list of places (long, or several lines) is imported; anything else is a question for the planner.
-  if (text.length > 280 || text.split('\n').filter(line => line.trim()).length >= 4) {
-    const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip)
-    if (imported) return
+  // One text at a time per person, each seeing the thread as the last one left it ("move Toro to Tuesday", then
+  // "actually Wednesday"). Photos and files above don't wait, so a caption can find its photo.
+  return oneAtATime(user.id, async () => {
+    const latest = await textThread(user.id)
+    // Their answer to a change the planner proposed: yes makes it, no drops it; anything else moves on (and the
+    // planner proposes again if it still applies). Only their own reply can confirm, never forwarded text.
+    const pending = pendingChange(latest)
+    if (pending) {
+      await settleChange(latest.id, pending.at)
+      if (YES.test(text)) return makeChanges(user.id, from, origin, pending.actions)
+      if (NO.test(text)) return void reply(from, 'OK, I left it as it was.')
+    }
+    // A pasted itinerary or list of places (long, or several lines) is imported; anything else is a question for the planner.
+    if (text.length > 280 || text.split('\n').filter(line => line.trim()).length >= 4) {
+      const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip)
+      if (imported) return
+    }
+    // Photos sent with this text, or just before it: the planner is told, so "this is from Toro" can put them there.
+    const photos = await claimRecentPhotos(user.id)
+    return assist(user.id, from, photos ? `(Sent with ${photos === 1 ? 'a photo' : `${photos} photos`}.) ${text}` : text, origin, newTrip, latest)
+  })
+}
+
+// Runs one text's answer while holding a lock on this person (a Postgres advisory lock, released when the transaction
+// ends), so a second text waits for the first to finish.
+function oneAtATime<T>(userId: string, run: () => Promise<T>) {
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`text-postcard:${userId}`}))`
+    return run()
+  }, { maxWait: 10_000, timeout: 280_000 })
+}
+
+// Changes the planner proposed by text (api/testplan/chat), kept as a "pending" turn after its reply until they answer.
+type PendingTurn = { role: 'pending'; actions: Proposal[]; at: string; settled?: boolean }
+const YES = /^\s*(yes|yes please|yep|yeah|yup|ya|y|ok|okay|k|sure|do it|go ahead|confirm(ed)?|correct|please do|sounds good|perfect|great|👍)[\s.!]*$/i
+const NO = /^\s*(no|nope|nah|n|cancel|don'?t|stop|never ?mind|leave it|forget it)\b/i
+const PENDING_MS = 2 * 3_600_000
+
+// The proposal waiting on their answer: the thread's latest turn (photos aside), unanswered and from the last 2 hours.
+function pendingChange(thread: Thread) {
+  const last = (thread.turns as unknown as { role: string }[]).findLast(turn => ['user', 'assistant', 'pending'].includes(turn?.role))
+  const pending = last?.role === 'pending' ? last as PendingTurn : null
+  return pending && !pending.settled && Date.now() - Date.parse(pending.at) < PENDING_MS && pending.actions?.length ? pending : null
+}
+
+async function settleChange(threadId: string, at: string) {
+  const chat = await prisma.planChat.findUnique({ where: { id: threadId }, select: { turns: true } })
+  if (!Array.isArray(chat?.turns)) return
+  const turns = (chat.turns as unknown as PendingTurn[]).map(turn => turn?.role === 'pending' && turn.at === at ? { ...turn, settled: true } : turn)
+  await prisma.planChat.update({ where: { id: threadId }, data: { turns: turns as unknown as Prisma.InputJsonValue } })
+}
+
+// They said yes: each proposed change, in order, and exactly what happened to it.
+async function makeChanges(userId: string, from: string, origin: string, actions: Proposal[]) {
+  const lines: string[] = [], links = new Set<string>()
+  for (const action of actions) {
+    const result = await actAs(userId, () => runPlannerTool(action.tool, action.input, { userId, origin }, { writes: true, timeoutMs: 120_000 }))
+    const said = (() => { try { return JSON.parse(result.content) as { done?: string; not_added?: string; url?: string } } catch { return null } })()
+    if (said?.url) links.add(said.url)
+    lines.push(result.isError ? `Couldn’t do this: ${action.text} ${result.content.slice(0, 300)}` : said?.done ?? said?.not_added ?? `Done: ${action.text}`)
   }
-  return assist(user.id, from, text, origin, newTrip, thread)
+  log('made changes', JSON.stringify({ count: actions.length, failed: lines.filter(line => line.startsWith('Couldn’t')).length }))
+  await reply(from, [lines.join('\n\n'), [...links].join('\n')].filter(Boolean).join('\n\n').slice(0, 2900))
 }
 
 // A photo on its own: a caption often follows a few seconds later (and the planner then deals with it). If none
@@ -188,7 +244,9 @@ async function importParts(userId: string, from: string, parts: ExtractedItinera
 
 type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendations: { name: string; type: string }[]; ask?: { question: string; options: string[] }
   // What the planner actually changed in their trips (api/testplan/chat), with each trip's link.
-  changed?: { text: string; url: string }[] }
+  changed?: { text: string; url: string }[]
+  // Changes it proposed, made when they reply yes.
+  proposed?: Proposal[] }
 
 // A question for the AI planner, answered by text, in their text thread, so it knows everything said so far ("July",
 // "just me and my husband" carry on the trip they're planning). About one of their trips (tripId): the planner gets that
@@ -218,7 +276,9 @@ async function plan(userId: string, from: string, text: string, origin: string, 
     return last
   }).catch(error => { log('planner failed', error instanceof Error ? error.message : error); return null })
   if (done?.type !== 'done') return void reply(from, (done as { error?: string } | null)?.error ?? 'Postcard couldn’t answer right now. Please try again.')
-  // The planner saved its answer in the thread itself.
+  // The planner saved its answer in the thread itself; a change it proposed waits there for their yes.
+  const proposed = (done as PlannerDone).proposed ?? []
+  if (proposed.length) await prisma.$executeRaw`UPDATE "PlanChat" SET turns = turns || ${JSON.stringify([{ role: 'pending', actions: proposed, at: new Date().toISOString() } satisfies PendingTurn])}::jsonb WHERE id = ${threadId}`
   await sendText(from, plannerText(done as PlannerDone, origin, trip?.id))
 }
 
@@ -231,6 +291,9 @@ function plannerText(done: PlannerDone, origin: string, tripId?: string) {
     return names.length ? `${label}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : ''
   }).filter(Boolean)
   const options = done.ask?.options?.length ? `(${done.ask.options.join(' · ')})` : ''
+  // It proposed changes: exactly what will change (from the tools, not the reply's wording), and how to confirm.
+  if (done.proposed?.length) return [reply, `${done.proposed.length === 1 ? 'The change' : 'The changes'}:\n${done.proposed.map(change => `• ${change.text}`).join('\n')}`,
+    `Reply YES to make ${done.proposed.length === 1 ? 'it' : 'them'}, or tell me what to change.`].filter(Boolean).join('\n\n').slice(0, 2900)
   // It changed their trip: the trip's link, not suggestions to "add them" (they're already in).
   if (done.changed?.length) return [reply, options, [...new Set(done.changed.map(change => change.url).filter(Boolean))].join('\n')].filter(Boolean).join('\n\n').slice(0, 2900)
   return [

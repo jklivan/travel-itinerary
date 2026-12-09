@@ -21,7 +21,7 @@ export type Trip = { id: string; title: string; visibility: string; datesFlexibl
 export const tripSelect = { id: true, title: true, visibility: true, datesFlexible: true, startDate: true, durationDays: true, userId: true, user: { select: { name: true } } } as const
 
 // A trip by its id, or by words from its title or a place in it ("Snowmass"): theirs, or one they plan with someone.
-// Several match (their own Snowmass plan and the one they plan with Jen): asks which, never guesses. Only invited to
+// Several match (their own Snowmass plan and the one they plan with Jen, or last year's): asks which, never guesses. Only invited to
 // it, not joined yet: says to accept first (until then it isn't theirs to change).
 export async function findTrip(userId: string, value: unknown): Promise<{ trip: Trip } | { error: string }> {
   const wanted = text(value, 160)
@@ -29,12 +29,10 @@ export async function findTrip(userId: string, value: unknown): Promise<{ trip: 
   const byId = await prisma.itinerary.findFirst({ where: { id: wanted, ...canEdit(userId) }, select: tripSelect })
   if (byId) return { trip: byId }
   const named = { OR: [{ id: wanted }, { title: { contains: wanted, mode: 'insensitive' as const } }, { destinations: { some: { name: { contains: wanted, mode: 'insensitive' as const } } } }] }
-  const matches = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), named] }, orderBy: { startDate: 'asc' }, take: 10, select: { ...tripSelect, endDate: true } })
-  const today = Date.now() - DAY
-  const current = matches.filter(trip => trip.datesFlexible || trip.endDate.getTime() >= today)
-  const candidates = current.length ? current : matches
-  if (candidates.length === 1) return { trip: candidates[0] }
-  if (candidates.length > 1) return { error: `More than one trip matches "${wanted}": ${candidates.map(trip => `${describeTrip(trip, userId)} (trip id ${trip.id})`).join('; ')}. Ask them which one, then use its trip id.` }
+  const matches = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), named] }, orderBy: { startDate: 'asc' }, take: 10, select: tripSelect })
+  if (matches.length === 1) return { trip: matches[0] }
+  // Several matches, upcoming or past, always mean asking which.
+  if (matches.length > 1) return { error: `More than one trip matches "${wanted}": ${matches.map(trip => `${describeTrip(trip, userId)} (trip id ${trip.id})`).join('; ')}. Ask them which one, then use its trip id.` }
   const invited = await prisma.itinerary.findFirst({ where: { AND: [named, { members: { some: { userId, status: 'invited' } } }] }, select: { title: true, user: { select: { name: true } } } })
   if (invited) return { error: `They're invited to ${invited.user.name}'s trip "${invited.title}" but haven't joined it yet, so they can't change it. Tell them to accept the invite in the Postcard app (My Trips), then text again.` }
   return { error: 'No trip of theirs (or one they plan with someone) matches that. Ask which trip they mean.' }
@@ -87,7 +85,7 @@ export const movePlace: PlannerTool = {
     day: { type: 'integer', minimum: 1, maximum: 365, description: 'Day of the trip (1 = the first day). Leave out to keep its day.' },
     time: { type: 'string', description: 'HH:MM, 24-hour, local time. Leave out to keep its time.' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const day = input.day === undefined ? undefined : int(input.day, 1, 365), time = input.time === undefined ? undefined : hhmm(input.time)
     if (day === null) return fail('day must be a whole number from 1.')
     if (time === null) return fail('time must be HH:MM, 24-hour.')
@@ -96,6 +94,9 @@ export const movePlace: PlannerTool = {
     if (!item) return fail('No place with that place_id in a trip of theirs. Read the trip with trip_places.')
     const trip = item.destination.itinerary
     if (day !== undefined && trip.durationDays && day > trip.durationDays) return fail(`The trip has ${trip.durationDays} days; day ${day} is past the end.`)
+    const after = { ...item, dayIndex: day ?? item.dayIndex, time: time ?? item.time }
+    const change = `move ${item.name} from ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''} to ${dayLabel(trip, after.dayIndex)}${after.time ? ` at ${after.time}` : ''}`
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: ${change}.` })
     const newDate = day !== undefined ? dayDate(trip, day) : null
     const shift = newDate && item.date ? Math.round((newDate.getTime() - item.date.getTime()) / DAY) : 0
     await prisma.$transaction(async tx => {
@@ -109,7 +110,6 @@ export const movePlace: PlannerTool = {
       if (placedDay !== null) await slotIntoDay(tx, trip, placedDay, item.id)
     })
     refresh(trip.id, userId)
-    const after = { ...item, dayIndex: day ?? item.dayIndex, time: time ?? item.time }
     return ok({ done: `In ${describeTrip(trip, userId)}: moved ${item.name}, was ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}, now ${dayLabel(trip, after.dayIndex)}${after.time ? ` at ${after.time}` : ''}.`, place: placeOf(trip, after), url: tripUrl(trip, origin) })
   },
 }
@@ -124,7 +124,7 @@ export const addVisit: PlannerTool = {
     time: { type: 'string', description: 'HH:MM, 24-hour, local time.' },
     notes: { type: 'string', description: 'Optional, e.g. "Reservation for 4".' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const day = int(input.day, 1, 365), time = input.time === undefined ? null : hhmm(input.time)
     if (day === null) return fail('day must be a whole number from 1.')
     if (input.time !== undefined && time === null) return fail('time must be HH:MM, 24-hour.')
@@ -134,6 +134,7 @@ export const addVisit: PlannerTool = {
     const trip = item.destination.itinerary
     if (trip.durationDays && day > trip.durationDays) return fail(`The trip has ${trip.durationDays} days; day ${day} is past the end.`)
     const notes = text(input.notes, 1000)
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: add another visit to ${item.name} on ${dayLabel(trip, day)}${time ? ` at ${time}` : ''}, keeping the one on ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}.` })
     // A copy of the place (its details and photos; not its booking details, rating or stories) on the new day.
     const copy = await prisma.$transaction(async tx => {
       const created = await tx.destItem.create({ data: {
@@ -163,7 +164,7 @@ export const addPlace: PlannerTool = {
     time: { type: 'string', description: 'HH:MM, 24-hour, local time.' },
     notes: { type: 'string' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
     const trip = found.trip
@@ -174,6 +175,7 @@ export const addPlace: PlannerTool = {
     if (day && trip.durationDays && day > trip.durationDays) return fail(`The trip has ${trip.durationDays} days; day ${day} is past the end.`)
     const already = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id }, name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true, type: true, dayIndex: true, time: true } })
     if (already.length) return fail(`${name} is already in this trip: ${already.map(item => `${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''} (place_id ${item.id})`).join('; ')}. Use move_place to change that one, or add_visit for another booking there.`)
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: add ${name} (${city}) on ${day ? dayLabel(trip, day) : 'no particular day'}${time ? ` at ${time}` : ''}.` })
     // The trip's places before, to tell which one it was matched to if nothing new is made.
     const placeState = { id: true, name: true, type: true, dayIndex: true, time: true, notes: true, dateCheck: true } as const
     const before = new Map((await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id } }, select: placeState })).map(item => [item.id, JSON.stringify(item)]))

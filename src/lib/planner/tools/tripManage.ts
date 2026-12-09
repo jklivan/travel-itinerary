@@ -3,7 +3,7 @@ import { canEdit } from '@/lib/tripAccess'
 import { actAs } from '@/lib/actingUser'
 import { eventPhotos } from '@/lib/eventPhotos'
 import { waitingTextPhotos, markTextPhotosUsed } from '@/lib/textPhotos'
-import { removePlanPlace, savePlanDetails, applyDayPlan, sharePlan } from '@/actions/planning'
+import { removePlanPlace, savePlanDetails, applyDayPlan, sharePlan, deletedPlaces, restoreDeletedPlace } from '@/actions/planning'
 import { updatePlace } from '@/actions/placeQuickEdit'
 import { addToPhotoPile } from '@/actions/tripPhotoPile'
 import { friendsToInvite, inviteFriend, inviteLink } from '@/actions/tripMembers'
@@ -12,7 +12,7 @@ import { fail, int, isoDate, ok, text, type PlannerTool } from '../types'
 import { findTrip, describeTrip, tripUrl, dayLabel, iso, tripSelect, type Trip } from './tripEdits'
 
 // The rest of what the trip page does, by text (Text Postcard's thread; the chat route offers these only there):
-// remove a place, change the trip's name, dates or length, plan its days, rate a place or add notes, put texted
+// remove a place (and bring it back), change the trip's name, dates or length, plan its days, rate a place or add notes, put texted
 // photos on a place or the trip, invite someone to plan it, and post it. Each runs the app's own action as the person
 // (lib/actingUser), so the rules are the trip page's, and says exactly what changed.
 
@@ -28,13 +28,15 @@ export const removePlace: PlannerTool = {
   description: 'Removes a place from their trip (place_id from trip_places): "take Toro off", "we cancelled the boat tour". Removes that one visit only; read the trip first when the place is in it more than once.',
   writes: true,
   inputSchema: { type: 'object', additionalProperties: false, required: ['place_id'], properties: { place_id: { type: 'string' } } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const item = await placeIn(userId, input.place_id)
     if (!item) return fail(noPlace)
     const trip = item.destination.itinerary
+    const was = `${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}`
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: remove ${item.name} (${was}).` })
     const result = await actAs(userId, () => removePlanPlace(item.id))
     if (result.error) return fail(result.error)
-    return ok({ done: `In ${describeTrip(trip, userId)}: removed ${item.name} (was ${dayLabel(trip, item.dayIndex)}${item.time ? ` at ${item.time}` : ''}).`, url: tripUrl(trip, origin) })
+    return ok({ done: `In ${describeTrip(trip, userId)}: removed ${item.name} (was ${was}). It can be brought back (restore_place, or Deleted on the trip page).`, url: tripUrl(trip, origin) })
   },
 }
 
@@ -50,7 +52,7 @@ export const updateTrip: PlannerTool = {
     days: { type: 'integer', minimum: 1, maximum: 365, description: 'How many days, when they give a length without dates.' },
     no_dates: { type: 'boolean', description: 'True to take the dates off (they don\'t know when yet).' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
     const current = await prisma.itinerary.findUnique({ where: { id: found.trip.id }, select: { ...tripSelect, audience: true, endDate: true } })
@@ -71,6 +73,10 @@ export const updateTrip: PlannerTool = {
       const from = start ?? (input.no_dates !== true && !current.datesFlexible ? iso(current.startDate) : null)
       if (from) form.set('endDate', iso(new Date(Date.parse(from) + (days - 1) * DAY))!)
     }
+    if (dryRun) {
+      const newStart = form.get('startDate'), newEnd = form.get('endDate'), length = form.get('durationDays')
+      return ok({ proposed: `Change ${describeTrip(current, userId)} to: "${form.get('title')}", ${newStart && newEnd ? `${newStart} to ${newEnd}` : 'no dates'}${length ? `, ${length} days` : ''}. Places keep their day numbers, and bookings move with the dates.` })
+    }
     const result = await actAs(userId, () => savePlanDetails(current.id, form))
     if (result.error) return fail(result.error)
     const after = await prisma.itinerary.findUnique({ where: { id: current.id }, select: { ...tripSelect, endDate: true } })
@@ -87,10 +93,11 @@ export const planDays: PlannerTool = {
     trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' },
     replan: { type: 'boolean', description: 'True to re-plan the whole trip, not just places without a day.' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
     const trip = found.trip, replan = input.replan === true
+    if (dryRun) return ok({ proposed: replan ? `In ${describeTrip(trip, userId)}: re-plan every place onto days (places already on a day may move).` : `In ${describeTrip(trip, userId)}: put the places without a day onto days.` })
     const response = await actAs(userId, () => organizeDays(new Request(`${origin}/api/plan/${trip.id}/organize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ replan }) }), { params: Promise.resolve({ id: trip.id }) }))
     const plan = await response.json().catch(() => null) as { error?: string; assignments?: { id: string; day: number }[] } | null
     if (!response.ok || !plan?.assignments) return fail(plan?.error ?? 'Planning the days didn\'t work. Try again.')
@@ -114,7 +121,7 @@ export const reviewPlace: PlannerTool = {
     notes: { type: 'string', description: 'Replaces their notes on the place; include what\'s worth keeping from the current notes.' },
     verdict: { type: 'string', enum: ['must', 'avoid', 'none'], description: 'must = Must go/do, avoid = Skip it, none = clear it.' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const item = await placeIn(userId, input.place_id)
     if (!item) return fail(noPlace)
     const trip = item.destination.itinerary
@@ -124,13 +131,14 @@ export const reviewPlace: PlannerTool = {
     if (rating === null) return fail('rating must be 1 to 5.')
     if (verdict && !['must', 'avoid', 'none'].includes(verdict)) return fail('verdict must be must, avoid or none.')
     if (rating === undefined && notes === undefined && !verdict) return fail('Give a rating, notes or a verdict.')
+    const what = [rating && `${rating} stars`, verdict === 'must' ? 'marked Must go' : verdict === 'avoid' ? 'marked Skip it' : verdict === 'none' ? 'clear its Must go / Skip it' : '', notes !== undefined && `notes: "${notes.slice(0, 120)}${notes.length > 120 ? '…' : ''}"`].filter(Boolean).join(', ')
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: ${item.name}: ${what}.` })
     // A verdict alone keeps their stars as they are (their own, on someone else's trip).
     const stars = rating ?? (trip.userId === userId ? item.rating : (await prisma.placeTake.findUnique({ where: { itemId_userId: { itemId: item.id, userId } }, select: { rating: true } }))?.rating) ?? 0
     const result = await actAs(userId, () => rating !== undefined || verdict
       ? updatePlace(item.id, { kind: 'rating', rating: stars, ...(verdict ? { recommendation: verdict } : {}), ...(notes !== undefined ? { notes } : {}) })
       : updatePlace(item.id, { kind: 'notes', notes: notes! }))
     if (result.error) return fail(result.error)
-    const what = [rating && `${rating} stars`, verdict === 'must' ? 'marked Must go' : verdict === 'avoid' ? 'marked Skip it' : verdict === 'none' ? 'cleared its Must go / Skip it' : '', notes !== undefined && 'notes saved'].filter(Boolean).join(', ')
     return ok({ done: `In ${describeTrip(trip, userId)}: ${item.name}: ${what}.`, url: tripUrl(trip, origin) })
   },
 }
@@ -143,7 +151,7 @@ export const addPhotos: PlannerTool = {
     place_id: { type: 'string', description: 'The place the photos are of.' },
     trip: { type: 'string', description: 'Instead of a place: the trip\'s id, or words from its name.' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     // A photo and its caption can arrive a few seconds apart: wait a little for one that's on its way.
     let urls = await waitingTextPhotos(userId)
     for (let tries = 0; !urls.length && tries < 8; tries++) { await new Promise(done => setTimeout(done, 2000)); urls = await waitingTextPhotos(userId) }
@@ -153,6 +161,7 @@ export const addPhotos: PlannerTool = {
       const item = await placeIn(userId, input.place_id)
       if (!item) return fail(noPlace)
       const trip = item.destination.itinerary
+      if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: add ${label} to ${item.name}.` })
       // Their own photos on someone else's trip, as in the app.
       const current = trip.userId === userId ? eventPhotos(item.photoUrls, item.photoUrl)
         : eventPhotos((await prisma.placeTake.findUnique({ where: { itemId_userId: { itemId: item.id, userId } }, select: { photoUrls: true } }))?.photoUrls ?? [])
@@ -163,6 +172,7 @@ export const addPhotos: PlannerTool = {
     }
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
+    if (dryRun) return ok({ proposed: `Add ${label} to ${describeTrip(found.trip, userId)} (to tap onto places later).` })
     const result = await actAs(userId, () => addToPhotoPile(found.trip.id, urls))
     if (result.error) return fail(result.error)
     await markTextPhotosUsed(userId, urls)
@@ -178,7 +188,7 @@ export const invitePerson: PlannerTool = {
     trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' },
     person: { type: 'string', description: 'Their name, as the traveler said it ("Derek", "Rachel Smith").' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
     const trip = found.trip
@@ -189,12 +199,14 @@ export const invitePerson: PlannerTool = {
     const matches = people.filter(person => person.name.toLowerCase() === wanted || person.name.toLowerCase().split(/\s+/).includes(wanted) || person.name.toLowerCase().startsWith(wanted))
     if (matches.length > 1) return fail(`Several of their Postcard friends match "${input.person}": ${matches.map(person => person.name).join(', ')}. Ask which one.`)
     if (matches.length === 1) {
+      if (dryRun) return ok({ proposed: `Invite ${matches[0].name} to plan ${describeTrip(trip, userId)} together.` })
       const result = await actAs(userId, () => inviteFriend(trip.id, matches[0].id))
       if (result.error) return fail(result.error)
       return ok({ done: `Invited ${matches[0].name} to plan ${describeTrip(trip, userId)} together; they'll get a notification to accept it in the app.`, url: tripUrl(trip, origin) })
     }
     const already = await prisma.tripMember.findFirst({ where: { itineraryId: trip.id, status: { in: ['invited', 'joined'] }, user: { name: { contains: wanted, mode: 'insensitive' } } }, select: { status: true, user: { select: { name: true } } } })
     if (already) return ok({ not_added: `${already.user?.name} is already ${already.status === 'joined' ? 'planning this trip with them' : 'invited (they haven\'t accepted yet)'}.` })
+    if (dryRun) return ok({ proposed: `${input.person} isn't one of their Postcard friends: make a link to send them to join ${describeTrip(trip, userId)}.` })
     const link = await actAs(userId, () => inviteLink(trip.id))
     if (link.error || !link.link) return fail(link.error ?? 'Couldn\'t make an invite link.')
     return ok({ done: `${input.person} isn't one of their Postcard friends, so here's a link to send them to join ${describeTrip(trip, userId)}: ${origin}${link.link}`, url: tripUrl(trip, origin) })
@@ -203,13 +215,13 @@ export const invitePerson: PlannerTool = {
 
 export const postTrip: PlannerTool = {
   name: 'post_trip',
-  description: 'Posts one of their private trips, so friends see it in their feed (like Post trip in the app). Only when they clearly ask to post it, and only after they\'ve confirmed in this conversation that they want it shared; ask first if they haven\'t.',
+  description: 'Posts one of their private trips, so friends see it in their feed (like Post trip in the app). Only when they ask to post it.',
   writes: true,
   inputSchema: { type: 'object', additionalProperties: false, required: ['trip'], properties: {
     trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' },
     trip_rating: { type: 'integer', minimum: 1, maximum: 5, description: 'Their overall rating of the trip, if they gave one.' },
   } },
-  async run(input, { userId, origin }) {
+  async run(input, { userId, origin, dryRun }) {
     const found = await findTrip(userId, input.trip)
     if ('error' in found) return fail(found.error)
     const trip: Trip = found.trip
@@ -218,8 +230,32 @@ export const postTrip: PlannerTool = {
     const kind = await prisma.itinerary.findUnique({ where: { id: trip.id }, select: { postType: true } })
     const format = (['guide', 'day-trip', 'itinerary'].includes(kind?.postType ?? '') ? kind!.postType : 'itinerary') as 'guide' | 'day-trip' | 'itinerary'
     const rating = int(input.trip_rating, 1, 5)
+    if (dryRun) return ok({ proposed: `Post ${describeTrip(trip, userId)} so their friends can see it.` })
     const result = await actAs(userId, () => sharePlan(trip.id, format, rating ? { tripRating: rating } : {}))
     if (result.error) return fail(result.error)
     return ok({ done: `Posted ${describeTrip(trip, userId)}; their friends can see it now.`, url: `${origin}/itinerary/${trip.id}` })
+  },
+}
+
+export const restorePlace: PlannerTool = {
+  name: 'restore_place',
+  description: 'Brings back a place removed from their trip ("undo that", "put Toro back"), by name; without a name, the one removed last.',
+  writes: true,
+  inputSchema: { type: 'object', additionalProperties: false, required: ['trip'], properties: {
+    trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' },
+    name: { type: 'string', description: 'The removed place\'s name. Leave out for the last one removed.' },
+  } },
+  async run(input, { userId, origin, dryRun }) {
+    const found = await findTrip(userId, input.trip)
+    if ('error' in found) return fail(found.error)
+    const trip = found.trip
+    const removed = await actAs(userId, () => deletedPlaces(trip.id))
+    const wanted = text(input.name, 160).toLowerCase()
+    const place = wanted ? removed.find(row => row.name.toLowerCase().includes(wanted)) : removed[0]
+    if (!place) return fail(removed.length ? `Nothing removed from this trip is called that. Removed lately: ${removed.slice(0, 8).map(row => row.name).join(', ')}.` : 'Nothing has been removed from this trip.')
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: bring back ${place.name}, where it was.` })
+    const result = await actAs(userId, () => restoreDeletedPlace(place.id))
+    if (result.error) return fail(result.error)
+    return ok({ done: `In ${describeTrip(trip, userId)}: brought back ${place.name}.`, url: tripUrl(trip, origin) })
   },
 }

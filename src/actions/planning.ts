@@ -151,6 +151,18 @@ export async function setPlanStartDate(id: string, start: string): Promise<Resul
   } catch (error) { return message(error) }
 }
 
+// The trip's dates moved (same days, new start): places whose date is their day's date move with it, by the same number
+// of days, end dates too. A booking on some other date (one waiting for a date check) stays where it is.
+async function moveDatesWithTrip(tx: Prisma.TransactionClient, tripId: string, before: { datesFlexible: boolean; startDate: Date }, after: { datesFlexible: boolean; startDate: Date }) {
+  const shift = Math.round((after.startDate.getTime() - before.startDate.getTime()) / 86_400_000)
+  if (before.datesFlexible || after.datesFlexible || !shift) return
+  const items = await tx.destItem.findMany({ where: { destination: { itineraryId: tripId }, date: { not: null }, dayIndex: { not: null } }, select: { id: true, date: true, endDate: true, dayIndex: true } })
+  const onDay = (date: Date, day: number) => [day - 1, day].some(offset => date.getTime() === before.startDate.getTime() + offset * 86_400_000)
+  for (const item of items) if (onDay(item.date!, item.dayIndex!)) await tx.destItem.update({ where: { id: item.id }, data: {
+    date: new Date(item.date!.getTime() + shift * 86_400_000), ...(item.endDate ? { endDate: new Date(item.endDate.getTime() + shift * 86_400_000) } : {}),
+  } })
+}
+
 export async function savePlanDetails(id: string, form: FormData): Promise<Result> {
   const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
@@ -195,7 +207,13 @@ export async function savePlanDetails(id: string, form: FormData): Promise<Resul
       const current = extra.tags ?? (await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { tags: true } }))?.tags ?? []
       extra.tags = postType === 'day-trip' ? [...new Set(['day-trip', ...current])].slice(0, 20) : current.filter(tag => tag !== 'day-trip')
     }
-    const result = await prisma.itinerary.updateMany({ where: { id, ...canEdit(userId) }, data: { title, audience, ...dates(form), ...kind, ...extra } })
+    const when = dates(form)
+    const result = await prisma.$transaction(async tx => {
+      const before = await tx.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { datesFlexible: true, startDate: true } })
+      const updated = await tx.itinerary.updateMany({ where: { id, ...canEdit(userId) }, data: { title, audience, ...when, ...kind, ...extra } })
+      if (updated.count && before) await moveDatesWithTrip(tx, id, before, when)
+      return updated
+    })
     if (!result.count) return { error: unavailable }
     refresh(id, userId)
     return { success: true }
@@ -752,22 +770,23 @@ export async function removePlanPlace(itemId: string): Promise<Result> {
   if (!userId) return { error: 'Please sign in.' }
   try {
     const owned = { id: itemId, destination: { itinerary: canEdit(userId) } }
-    const item = await prisma.destItem.findFirst({ where: owned, omit: { bookingDetails: false }, include: { takes: { omit: { id: true, itemId: true, updatedAt: true } }, destination: { select: { itineraryId: true, itinerary: { select: { members: { where: { status: 'joined' }, take: 1, select: { id: true } } } } } } } })
+    const item = await prisma.destItem.findFirst({ where: owned, omit: { bookingDetails: false }, include: { takes: { omit: { id: true, itemId: true, updatedAt: true } }, destination: { select: { itineraryId: true } } } })
     if (!item) return { error: unavailable }
     const { destination, takes, ...place } = item
     await prisma.$transaction(async tx => {
-      // A group trip keeps what's deleted (with everyone's own stars and photos on it), so anyone can bring it back.
-      if (destination.itinerary.members.length) await tx.deletedPlace.create({ data: { itineraryId: destination.itineraryId, destinationId: place.destinationId, deletedById: userId, data: JSON.parse(JSON.stringify({ place, takes })) } })
+      // Every trip keeps what's deleted (with everyone's own stars and photos on it), so it can be brought back
+      // (Deleted on the trip page, or "undo" by text).
+      await tx.deletedPlace.create({ data: { itineraryId: destination.itineraryId, destinationId: place.destinationId, deletedById: userId, data: JSON.parse(JSON.stringify({ place, takes })) } })
       await tx.destItem.deleteMany({ where: owned })
     })
-    // On a group trip the photos are kept with the deleted place (for undo), so they stay until that goes too.
+    // The photos are kept with the deleted place (for undo), so they stay until that goes too.
     releaseLater([place.photoUrl, ...place.photoUrls, ...takes.flatMap(take => take.photoUrls)])
     refresh(destination.itineraryId, userId)
     return { success: true }
   } catch { return { error: 'Could not remove this place. Please try again.' } }
 }
 
-// A group trip's Deleted folder: places deleted from it, newest first.
+// A trip's Deleted folder: places deleted from it, newest first.
 export async function deletedPlaces(tripId: string) {
   const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return []

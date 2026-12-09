@@ -7,7 +7,7 @@ import { deletedPlaces, restoreDeletedPlace } from '@/actions/planning'
 
 type Deleted = Awaited<ReturnType<typeof deletedPlaces>>[number]
 
-// A group trip's Deleted folder (#116): places someone deleted, and who and when, each with Restore.
+// A trip's Deleted folder (#116; every trip since 12/9): places someone deleted, and who and when, each with Restore.
 export default function DeletedPlaces({ tripId, count }: { tripId: string; count: number }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
