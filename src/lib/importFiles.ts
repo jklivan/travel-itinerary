@@ -1,4 +1,5 @@
 import { upload } from '@vercel/blob/client'
+import { compressPhoto } from '@/lib/photoSizing'
 
 type RawDestItem = { type: string; mealType?: string; rating?: number; name: string; notes?: string; link?: string; dayIndex?: number }
 type RawDest = { name?: string; country?: string; items?: RawDestItem[] }
@@ -13,9 +14,12 @@ const DIRECT_IMAGE_LIMIT = 2 * 1024 * 1024
 const IMPORT_TIMEOUT_MS = 5 * 60 * 1000
 
 export async function readFileForUpload(
-  file: File,
+  original: File,
   externalSignal?: AbortSignal,
 ): Promise<{ text: string } | { base64: string; mediaType: string } | { blobUrl: string; mediaType: string; filename: string }> {
+  // Screenshots shrunk on the phone first, to the size the reader looks at anyway (longest edge 1568 px): an iPhone
+  // screenshot is a 3–8 MB PNG, and five of them took minutes to upload on a weak signal (Jen, 12/9).
+  const file = /^image\/(png|jpeg|webp)$/.test(original.type) ? await compressPhoto(original, { maxEdge: 1568, quality: 0.8 }) : original
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   const mime = file.type
   const isPdf = ext === 'pdf' || mime === 'application/pdf'

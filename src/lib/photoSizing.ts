@@ -10,17 +10,18 @@ const QUALITY = 0.82
 
 // Shrinks a photo in the browser before upload: longest edge at most 2048 px, JPEG. Returns the original
 // file for GIFs, small files, or anything the browser can't decode, so an upload is never blocked.
-export async function compressPhoto(file: File): Promise<File> {
+// maxEdge / quality: smaller for screenshots being read for places (lib/importFiles).
+export async function compressPhoto(file: File, { maxEdge = MAX_EDGE, quality = QUALITY } = {}): Promise<File> {
   if (file.type === 'image/gif' || file.size < 400 * 1024 || typeof createImageBitmap !== 'function') return file
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(bitmap.width * scale)
     canvas.height = Math.round(bitmap.height * scale)
     canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     bitmap.close()
-    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
     if (!blob || blob.size >= file.size) return file
     return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
   } catch { return file }
