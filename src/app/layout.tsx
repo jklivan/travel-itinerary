@@ -6,6 +6,8 @@ import Providers from '@/components/Providers'
 import BottomNavWrapper from '@/components/BottomNavWrapper'
 import PlaceholderFit from '@/components/PlaceholderFit'
 import HeaderHeight from '@/components/HeaderHeight'
+import TextPostcardPrompt from '@/components/TextPostcardPrompt'
+import { Suspense } from 'react'
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const playfair = Playfair_Display({ subsets: ['latin'], variable: '--font-playfair', style: ['normal', 'italic'] })
@@ -34,6 +36,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <BottomNavWrapper />
           <PlaceholderFit />
           <HeaderHeight />
+          {/* Text Postcard, offered on opening the app to anyone who hasn't linked a phone. */}
+          <Suspense fallback={null}><TextPostcardPrompt /></Suspense>
         </Providers>
       </body>
     </html>

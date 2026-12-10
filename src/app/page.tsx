@@ -8,8 +8,6 @@ import ItineraryCard from '@/components/ItineraryCard'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import WelcomeScreen from '@/components/WelcomeScreen'
-import TextPostcardTip from '@/components/TextPostcardTip'
-import { textingAllowed } from '@/lib/sendblue'
 import { after } from 'next/server'
 import { Fragment } from 'react'
 import FeedCollection from '@/components/FeedCollection'
@@ -21,19 +19,19 @@ import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; feed?: string; posted?: string; tip?: string }>
+  searchParams: Promise<{ search?: string; feed?: string; posted?: string }>
 }) {
-  const { search, feed: requestedFeed, posted, tip } = await searchParams
+  const { search, feed: requestedFeed, posted } = await searchParams
   const searchQuery = search?.trim() || ''
   // For You (ranked for this person, lib/feedRanking) or Following (people they follow, newest first). Old links' ?feed=friends
   // opens Following, anything else For You.
   const feed = requestedFeed === 'following' || requestedFeed === 'friends' ? 'following' : 'for-you'
   return <Suspense key={searchQuery} fallback={<div role="status" className="max-w-5xl mx-auto px-4 py-6">{searchQuery ? `Searching for “${searchQuery}”…` : 'Loading trips…'}</div>}>
-    <FeedResults searchQuery={searchQuery} feed={feed} posted={posted} previewTip={tip === 'text'} />
+    <FeedResults searchQuery={searchQuery} feed={feed} posted={posted} />
   </Suspense>
 }
 
-async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { searchQuery: string; feed: string; posted?: string; previewTip?: boolean }) {
+async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string; feed: string; posted?: string }) {
   const session = await auth()
   const userId = session?.user?.id ?? null
   // Signed out: the welcome screen instead of the feed.
@@ -75,12 +73,6 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
       : Promise.resolve([]),
   ])
 
-  // Texting Postcard is new: a one-time tip for anyone it's open to who hasn't linked a phone yet.
-  const me = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, phone: true } })
-  const textTip = !!me && !me.phone && textingAllowed(me.email)
-  // /?tip=text shows it to the admin anyway, to see how it looks.
-  const previewTextTip = previewTip && !!me && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()
-
   // A search keeps newest first (and counts as interest in that place); otherwise For You's order or Following's.
   let ordered = itineraries
   const collections: Collection[] = []
@@ -120,7 +112,6 @@ async function FeedResults({ searchQuery, feed, posted, previewTip = false }: { 
 
   return (
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
-      {(textTip || previewTextTip) && <TextPostcardTip always={previewTextTip} />}
       <Suspense fallback={null}><StoryFeed userId={userId} following={false} /></Suspense>
       <h1 className="sr-only">{feed === 'following' ? 'Trips from people you follow' : 'Trips for you'}</h1>
       {!searchQuery && <nav aria-label="Feed" className="tabs mb-4">
