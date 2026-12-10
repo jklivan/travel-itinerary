@@ -75,7 +75,8 @@ const ITINERARY_SCHEMA = {
 const CONFIRMED_ONLY = `Extract only confirmed or scheduled items from this travel document. It may be a professionally compiled itinerary, booking confirmation, reservation email, hotel folio, or trip notes.
 
 - Include a place only when it is actually booked, scheduled, attended, stayed at, or explicitly placed on the itinerary. For a professional itinerary, entries in its day-by-day schedule count as confirmed.
-- Exclude suggestions, recommendations, options, alternatives, "consider" lists, nearby places, and unselected restaurants or activities — even if they sound appealing.`
+- Exclude suggestions, recommendations, options, alternatives, "consider" lists, nearby places, and unselected restaurants or activities — even if they sound appealing.
+- Exception: a plain list of places the traveller kept themselves, such as a saved list or favourites in Google Maps, Apple Maps or another app (names with ratings, categories or their own notes, and no bookings or schedule), is a record of the places they went: include every place on it.`
 
 const PLANNING = `Extract every place from these trip planning notes. They may be a message or email between travellers, a draft plan, a list of ideas, or booking confirmations.
 
