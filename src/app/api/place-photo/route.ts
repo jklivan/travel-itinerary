@@ -12,16 +12,21 @@ export async function GET(request: NextRequest) {
   const fallback = request.nextUrl.searchParams.get('fallback') === '1'
   // Imported places have ids like "<request id>:3", hence the colon.
   if (!apiKey || !id || !/^[a-zA-Z0-9_:-]{1,128}$/.test(id)) return reply(null)
-  const item = await prisma.destItem.findUnique({ where: { id }, include: { destination: { include: { itinerary: { select: { visibility: true, userId: true } } } } } })
+  const item = await prisma.destItem.findUnique({ where: { id }, include: { destination: { include: { itinerary: { select: { id: true, visibility: true, userId: true } } } } } })
   if (!item) return reply(null)
   const viewerId = (await auth())?.user?.id
   const isOwner = viewerId === item.destination.itinerary.userId
-  if (item.destination.itinerary.visibility !== 'public' && !isOwner) return reply(null)
+  // Someone planning the trip with its creator (a joined member) sees its places too (Derek's view of Jen's trip was
+  // all blank placeholders).
+  const member = !isOwner && !!viewerId && !!await prisma.tripMember.findFirst({ where: { itineraryId: item.destination.itinerary.id, userId: viewerId, status: 'joined' }, select: { id: true } })
+  if (item.destination.itinerary.visibility !== 'public' && !isOwner && !member) return reply(null)
   // Your own places save Google's address, so the planner shows the place's real town rather than the
   // destination it was filed under (an AI pick in Rowayton can land under "Greenwich").
   const saveAddress = (address: string | null | undefined) => isOwner && !item.address && address
     ? prisma.destItem.updateMany({ where: { id: item.id, address: null }, data: { address: address.slice(0, 500) } }).catch(() => {}) : null
-  if (eventPhotos(item.photoUrls, item.photoUrl).length && !fallback) {
+  // The place's own photos are the creator's: a member doesn't see them (their own come from their take), so they get
+  // Google's photo instead.
+  if (eventPhotos(item.photoUrls, item.photoUrl).length && !fallback && !member) {
     const address = isOwner && !item.address && item.placeId ? await findPlaceAddress(item.placeId, apiKey) : null
     await saveAddress(address)
     return reply(address ? { address } : null)

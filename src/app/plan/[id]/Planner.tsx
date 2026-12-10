@@ -59,7 +59,7 @@ import TripChat from '@/components/TripChat'
 import { askForNotifications } from '@/components/NativeNotifications'
 
 type PlaceSource = { kind: string; person: string | null; trip: { id: string; title: string } | null }
-type Place = { addedBy?: string | null; bookingDetails?: string | null; guide?: string | null; date?: string | null; time?: string | null; endDate?: string | null; endTime?: string | null; source?: PlaceSource | null; order: number; nights?: number | null; tags: string[]; lat: number | null; lng: number | null; placeId: string | null; id: string; name: string; type: string; notes: string | null; status: string; day: number | null; rating: number | null; photos: string[]; mealType: string | null; alternative: string | null; description: string | null; link: string | null; address: string | null }
+type Place = { othersNotes?: { name: string; text: string }[]; addedBy?: string | null; bookingDetails?: string | null; guide?: string | null; date?: string | null; time?: string | null; endDate?: string | null; endTime?: string | null; source?: PlaceSource | null; order: number; nights?: number | null; tags: string[]; lat: number | null; lng: number | null; placeId: string | null; id: string; name: string; type: string; notes: string | null; status: string; day: number | null; rating: number | null; photos: string[]; mealType: string | null; alternative: string | null; description: string | null; link: string | null; address: string | null }
 // A group trip's people: the creator, then everyone invited or joined (#116).
 type TripPerson = { id: string; name: string; image: string | null; status: string }
 type Trip = { isOwner?: boolean; viewerId?: string; deletedCount?: number; people?: TripPerson[]; coverPhoto?: string | null; coverFocus?: string | null; tripPhotos?: string[]; notes?: string | null; bestMonths?: string[]; budget?: number | null; tripRating?: number | null; tags?: string[]; postType: string; durationDays?: number | null; id: string; title: string; audience: string; isPlan: boolean; visibility: string; start: string; end: string; destinations: { id: string; name: string; country: string | null; days?: number | null; items: Place[] }[] }
@@ -617,6 +617,8 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
           : <PlaceCardRating itemId={place.id} name={place.name} rating={place.rating} />}
         {/* Notes, typed right on the card (an empty box says Add details…); read-only while Edit details is open. */}
         {editing ? place.notes && <p className={styles.note}>{place.notes}</p> : <PlaceCardNotes itemId={place.id} name={place.name} notes={place.notes} />}
+        {/* On a trip planned together: everyone else's notes on this place, by name (yours are the box above). */}
+        {place.othersNotes?.map(note => <p key={note.name} className={`${styles.note} whitespace-pre-line`}><span className="font-semibold text-ink">{note.name.split(/\s+/)[0]}:</span> {note.text}</p>)}
         {place.guide && <p className="mt-1 flex items-start gap-1 text-xs text-ink-soft [overflow-wrap:anywhere]"><UserRound size={12} className="mt-0.5 shrink-0" />Guide: {place.guide}</p>}
         {/* Private booking details: only you see these (and they're in your itinerary PDF). */}
         {place.bookingDetails && <p className="mt-1 flex items-start gap-1 text-xs text-muted [overflow-wrap:anywhere]"><LockKeyhole size={12} className="mt-0.5 shrink-0" />{place.bookingDetails}</p>}
