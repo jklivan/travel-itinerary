@@ -16,6 +16,7 @@ import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import { canEdit } from '@/lib/tripAccess'
 import { keepTextPhoto, claimRecentPhotos, photoStillWaiting } from '@/lib/textPhotos'
 import { runPlannerTool } from '@/lib/planner/registry'
+import { rentalLinks, type RentalSearch } from '@/lib/rentalLinks'
 import type { Proposal } from '@/app/api/testplan/chat/route'
 import type { ImportedPlace } from '@/lib/planImport'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -246,7 +247,9 @@ type PlannerDone = { type: 'done'; chatId: string; reply: string; recommendation
   // What the planner actually changed in their trips (api/testplan/chat), with each trip's link.
   changed?: { text: string; url: string }[]
   // Changes it proposed, made when they reply yes.
-  proposed?: Proposal[] }
+  proposed?: Proposal[]
+  // An Airbnb and Vrbo search for rentals (lib/rentalLinks).
+  rentals?: RentalSearch }
 
 // A question for the AI planner, answered by text, in their text thread, so it knows everything said so far ("July",
 // "just me and my husband" carry on the trip they're planning). About one of their trips (tripId): the planner gets that
@@ -291,6 +294,7 @@ function plannerText(done: PlannerDone, origin: string, tripId?: string) {
     return names.length ? `${label}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : ''
   }).filter(Boolean)
   const options = done.ask?.options?.length ? `(${done.ask.options.join(' · ')})` : ''
+  const rentals = done.rentals ? (links => `Airbnb: ${links.airbnb}\nVrbo: ${links.vrbo}`)(rentalLinks(done.rentals)) : ''
   // It proposed changes: exactly what will change (from the tools, not the reply's wording), and how to confirm.
   if (done.proposed?.length) return [reply, `${done.proposed.length === 1 ? 'The change' : 'The changes'}:\n${done.proposed.map(change => `• ${change.text}`).join('\n')}`,
     `Reply YES to make ${done.proposed.length === 1 ? 'it' : 'them'}, or tell me what to change.`].filter(Boolean).join('\n\n').slice(0, 2900)
@@ -299,6 +303,7 @@ function plannerText(done: PlannerDone, origin: string, tripId?: string) {
   return [
     reply,
     options,
+    rentals,
     picks.join('\n'),
     tripId ? `${origin}/plan/${tripId}` : picks.length ? `Reply “add them” to make it a trip, or open it in Postcard: ${origin}/testplan?chat=${done.chatId}` : '',
   ].filter(Boolean).join('\n\n').slice(0, 2900)

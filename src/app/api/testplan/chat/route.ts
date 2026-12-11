@@ -12,6 +12,7 @@ import { anthropicTools, runPlannerTool } from '@/lib/planner/registry'
 import { finishedJsonItems, finishedJsonObject, partialJsonString } from '@/lib/partialJson'
 import type { Ask } from '@/app/testplan/AskPicker'
 import { canEdit } from '@/lib/tripAccess'
+import { cleanRentalSearch } from '@/lib/rentalLinks'
 import { LOOKUP_TOOLS, routeMessage } from '@/lib/chatRouter'
 import { healthFrom, learnedFrom, memoryOn, updateLearned } from '@/lib/travelerMemory'
 
@@ -97,6 +98,7 @@ Also return, for the conversation list:
 - summary = one plain sentence (at most 15 words) on what's been discussed or decided so far.
 - notes = this conversation's memory for later chats about the same trip: a few short phrases, separated by "; ", on what's been decided or learned (the trip idea or places they chose, dates, who's going, budget, likes and dislikes such as "no big resorts", what they've added or turned down). At most 60 words. Keep what still holds from earlier and update what changed; "" when nothing's been decided yet.
 - addToTrip = true when the user approves your plan or asks to save it ("looks good", "perfect", "add them", "save this to my trip"): Postcard then adds every place from your latest plan to their trip and puts them on days, so say so briefly in the reply ("Adding these to your trip now.") and don't ask them to pick places. Otherwise false. When you offer choices after a plan, offer it as "Add these to my trip" (never a vague "Looks good"), and that option means exactly this. Agreeing to something else (a length, a hotel, a change) is not a request to add the places.
+- rentals = a search on Airbnb and Vrbo, shown as buttons under your reply (Postcard fills in the place, dates and guests), when they ask about an Airbnb, Vrbo, a vacation rental, a condo, a house or a home to rent, or when a stay they want isn't something hotel_prices can price (ski condos, rental homes). place = the town or area to search ("Stratton, VT"); start and end = their dates as YYYY-MM-DD, or "" when unknown; adults; childAges = each child's age (8 for a child of unknown age). Otherwise null. You can't see Airbnb or Vrbo listings, prices or availability: say so plainly in one short sentence ("I can't see Airbnb or Vrbo prices, but here's a search for your dates"), and never make up a rental's price or say one is available. You can still say which area or kind of place to look for and why.
 - tripDays = how many days the trip is: what they said without dates ("5 days", "a 5 day ski trip", "a week" = 7, "a long weekend" = 3), the ideal length you suggested and planned, or worked out from tripDates; 0 until there's a length. Set it on every reply once there's a length, including replies that only ask a question (when, who's going) and recommend nothing yet.
 - tripDates = the trip's dates once the user has given them (start and end as YYYY-MM-DD; a month with no year means its next one; work out the end from a start and a number of nights or days). "" for both until then.
 - remember = lasting things the traveler just told you about their tastes and how they (and the people they travel with) like to travel, worth knowing in every future chat about any trip: likes and dislikes ("Kids don't enjoy museums", "Prefer small boutique hotels", "No early starts"), food preferences such as "Vegetarian", pace, kinds of places. Short phrases in their terms, only what they actually said in this message, never guessed from where they went or what they picked, and never this trip's plans (dates, places, who's going this time: those go in notes). Leave out anything already in <what_you_know_about_them>. Usually empty.
@@ -109,7 +111,7 @@ Also return, for the conversation list:
 const schema = {
   type: 'object',
   additionalProperties: false,
-  required: ['reply', 'recommendations', 'title', 'summary', 'notes', 'remember', 'rememberSensitive', 'forget', 'tripDates', 'tripDays', 'addToTrip', 'ask'],
+  required: ['reply', 'recommendations', 'title', 'summary', 'notes', 'remember', 'rememberSensitive', 'forget', 'tripDates', 'tripDays', 'addToTrip', 'ask', 'rentals'],
   properties: {
     reply: { type: 'string' },
     ask: { type: 'object', additionalProperties: false, required: ['kind', 'question', 'options', 'multiple'], properties: {
@@ -127,6 +129,9 @@ const schema = {
     tripDates: { type: 'object', additionalProperties: false, required: ['start', 'end'], properties: { start: { type: 'string' }, end: { type: 'string' } } },
     tripDays: { type: 'integer' },
     addToTrip: { type: 'boolean' },
+    rentals: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['place', 'start', 'end', 'adults', 'childAges'], properties: {
+      place: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, adults: { type: 'integer' }, childAges: { type: 'array', items: { type: 'integer' } },
+    } }] },
     recommendations: { type: 'array', items: {
       type: 'object',
       additionalProperties: false,
@@ -392,7 +397,7 @@ export async function POST(request: Request) {
       if (response.stop_reason === 'refusal') return emit({ type: 'error', error: 'Postcard couldn’t answer that one. Try rephrasing.' })
       // The answer's text (web results can split it into several pieces).
       const text = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
-      let parsed: { remember?: string[]; rememberSensitive?: string[]; forget?: string[]; reply: string; recommendations: RawRecommendation[]; title?: string; summary?: string; notes?: string; tripDates?: { start: string; end: string }; tripDays?: number; addToTrip?: boolean; ask?: Ask }
+      let parsed: { remember?: string[]; rememberSensitive?: string[]; forget?: string[]; reply: string; recommendations: RawRecommendation[]; title?: string; summary?: string; notes?: string; tripDates?: { start: string; end: string }; tripDays?: number; addToTrip?: boolean; ask?: Ask; rentals?: unknown }
       try { parsed = JSON.parse(text ?? '') } catch { return emit({ type: 'error', error: 'The answer was cut off. Please try again.' }) }
       parsed.reply = lead + parsed.reply
       // Lasting things they told the planner about themselves, for every later chat (lib/travelerMemory).
@@ -405,6 +410,7 @@ export async function POST(request: Request) {
       const day = /^\d{4}-\d{2}-\d{2}$/
       const tripDates = parsed.tripDates && day.test(parsed.tripDates.start) && day.test(parsed.tripDates.end) && parsed.tripDates.end >= parsed.tripDates.start ? { start: parsed.tripDates.start, end: parsed.tripDates.end } : null
       // Or just how many days, when they gave a length without dates (a trip made from it gets that many days).
+      const rentals = cleanRentalSearch(parsed.rentals)
       const tripDays = !tripDates && Number.isInteger(parsed.tripDays) && parsed.tripDays! >= 1 && parsed.tripDays! <= 365 ? parsed.tripDays! : null
       // Picks Google lists as closed are left out, and the reply says so.
       const statuses = await Promise.all(parsed.recommendations.map(rec => check(rec)))
@@ -419,11 +425,11 @@ export async function POST(request: Request) {
       const nextHistory = [...history, ...turns, { role: 'assistant', content: response.content }] as unknown as Prisma.InputJsonValue
       // Health details they asked it to remember: offered on a consent card, kept only if they tap Save.
       const sensitive = memory.on ? strings(parsed.rememberSensitive).map(item => item.trim().slice(0, 120)).filter(Boolean).slice(0, 5) : []
-      const newTurns = [...(preferences ? [{ role: 'preferences', preferences }] : []), { role: 'user', text: message }, { role: 'assistant', text: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), title: (parsed.title ?? '').trim().slice(0, 60), summary: (parsed.summary ?? '').trim().slice(0, 160), notes: (parsed.notes ?? '').trim().slice(0, 600), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(closed.length ? { closed } : {}) }]
+      const newTurns = [...(preferences ? [{ role: 'preferences', preferences }] : []), { role: 'user', text: message }, { role: 'assistant', text: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), title: (parsed.title ?? '').trim().slice(0, 60), summary: (parsed.summary ?? '').trim().slice(0, 160), notes: (parsed.notes ?? '').trim().slice(0, 600), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(rentals ? { rentals } : {}), ...(closed.length ? { closed } : {}) }]
       // The turns as saved now (descriptions may have been added to earlier cards since this started).
       const latest = await prisma.planChat.findUnique({ where: { id: activeChatId }, select: { turns: true } })
       const saved = await prisma.planChat.update({ where: { id: activeChatId }, data: { history: nextHistory, turns: [...((latest?.turns ?? chat?.turns ?? []) as Prisma.JsonArray), ...newTurns] as Prisma.InputJsonValue, ...(trip && !chat?.tripId && chat?.channel !== 'text' ? { tripId } : {}) }, select: { id: true } })
-      emit({ type: 'done', chatId: saved.id, reply: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(parsed.addToTrip === true ? { addToTrip: true } : {}), ...(changed.length ? { changed } : {}), ...(proposals.length ? { proposed: proposals } : {}) })
+      emit({ type: 'done', chatId: saved.id, reply: parsed.reply, recommendations, ...(ask ? { ask } : {}), ...(sensitive.length ? { sensitive } : {}), ...(tripDates ? { tripDates } : {}), ...(tripDays ? { tripDays } : {}), ...(rentals ? { rentals } : {}), ...(parsed.addToTrip === true ? { addToTrip: true } : {}), ...(changed.length ? { changed } : {}), ...(proposals.length ? { proposed: proposals } : {}) })
     } catch (error) {
       if (error instanceof Anthropic.RateLimitError) return emit({ type: 'error', error: 'Postcard is busy. Try again in a moment.' })
       if (error instanceof Anthropic.APIError) console.error('[testplan] Claude API error', error.status, error.message)
