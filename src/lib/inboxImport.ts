@@ -194,10 +194,10 @@ export async function processInboundEmail(emailId: string, origin: string) {
 
   const imported = await importForUser(user.id, parts, places, stableId(emailId, 'inbox'))
   if (!imported) return
-  const { plan, created, checks, refs } = imported
+  const { plan, created, checks, refs, summary } = imported
   const checkLine = checks.length ? [`${checks.length === 1 ? `${checks[0]}’s booking is` : `The bookings for ${checks.slice(0, -1).join(', ')} and ${checks.at(-1)} are`} for a different day or time than your trip has. Open Postcard to choose which is right; it moves ${checks.length === 1 ? 'it' : 'them'} if you pick the booking.`] : []
   if (byOther) await reply(sender, subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to their Postcard trip “${plan.title}”. Thanks!`])
-  await reply(user.email, byOther ? `${sender} added ${places.length === 1 ? 'a place' : 'places'} to “${plan.title}”` : subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to ${created ? 'a new private plan, ' : ''}“${plan.title}”. Places already in the trip were updated, not repeated.`,
+  await reply(user.email, byOther ? `${sender} added ${places.length === 1 ? 'a place' : 'places'} to “${plan.title}”` : subject, [`${created ? 'Started a new private plan' : 'In your trip'}, “${plan.title}”:`, ...summary,
     ...checkLine, 'Plans stay private until you post them.'], [{ href: `${origin}/plan/${plan.id}`, label: 'Open the trip' }, { href: `${origin}/inbox/${refs.ref}`, label: 'Wrong trip? Move these places, make them their own trip, or undo' }])
 }
 
@@ -228,5 +228,25 @@ export async function importForUser(userId: string, parts: ExtractedItinerary[],
   await noteImported(user.id, plan.id, created)
   // Bookings for places already in the trip on another day or time: the app asks which is right when it's opened.
   const checks = 'checks' in result && Array.isArray(result.checks) ? result.checks : []
-  return { plan, created, checks: checks as string[], refs }
+  return { plan, created, checks: checks as string[], refs, summary: await describeImport(planId, refs.import, places) }
+}
+
+const KIND: Record<string, string> = { hotel: 'Stay', food_drink: 'Food & drink', activity: 'Activity', transport: 'Transport' }
+const day = (date: Date) => date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}` }
+
+// What the import did, a line per place as it now is in the trip, so the reply shows exactly what was added or updated
+// and they can check it's right (Jen, 12/11): "Added: Toro (Food & drink, Snowmass Village), Mon, Dec 28 at 6:15pm (day 3)".
+async function describeImport(planId: string, requestId: string, places: ImportedPlace[]) {
+  const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: planId } },
+    select: { id: true, name: true, type: true, dayIndex: true, date: true, time: true, nights: true, destination: { select: { name: true } } } })
+  const lines = places.map((place, index) => {
+    const added = items.find(item => item.id === `${requestId}:${index}`)
+    const item = added ?? items.find(item => item.name.toLowerCase() === place.name.toLowerCase()) ?? null
+    if (!item) return `${place.name}: couldn’t find it in the trip afterwards; open the trip to check.`
+    const when = [item.date ? day(item.date) : '', item.time ? `at ${clock(item.time)}` : '', item.nights ? `for ${item.nights} ${item.nights === 1 ? 'night' : 'nights'}` : '',
+      item.dayIndex ? `(day ${item.dayIndex})` : 'no day yet'].filter(Boolean).join(' ')
+    return `${added ? 'Added' : 'Updated'}: ${item.name} (${KIND[item.type] ?? 'Place'}, ${item.destination.name.split(',')[0]}), ${when}`
+  })
+  return lines.length > 25 ? [...lines.slice(0, 25), `…and ${lines.length - 25} more`] : lines
 }

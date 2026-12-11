@@ -231,9 +231,9 @@ async function importParts(userId: string, from: string, parts: ExtractedItinera
   if (!places.length) return false
   const result = await importForUser(userId, parts, places, stableId(handle, 'text'), { newTrip })
   if (!result) { await reply(from, 'Something went wrong adding those places. Please try again in a moment.'); return true }
-  const { plan, created, checks, refs } = result
+  const { plan, created, checks, refs, summary } = result
   await reply(from, [
-    `Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to ${created ? 'a new private trip, ' : ''}“${plan.title}”.`,
+    `${created ? 'Started a new private trip' : 'In your trip'}, “${plan.title}”:\n${summary.map(line => `• ${line}`).join('\n')}`,
     checks.length ? `${checks.join(', ')} ${checks.length === 1 ? 'is' : 'are'} booked for a different day or time than your trip has; open it to choose which is right.` : '',
     `${origin}/plan/${plan.id}`,
     // As in the email reply: move them to their own trip or another one, or undo.
