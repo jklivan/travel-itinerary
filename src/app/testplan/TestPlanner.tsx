@@ -5,7 +5,7 @@ import RentalLinks from '@/components/RentalLinks'
 import type { RentalSearch } from '@/lib/rentalLinks'
 import Link from 'next/link'
 import RatingStars from '@/components/RatingStars'
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import RememberConsent from './RememberConsent'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
@@ -433,9 +433,13 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
             ? (next => next?.role === 'user' && next.text.startsWith(PICKS_PREFIX) && next.text !== SETUP_MESSAGE ? null : <PreferencesSummary key={index} preferences={turn.preferences} />)(turns[index + 1])
             : turn.role === 'user'
             ? <p key={index} ref={index === lastQuestionIndex ? lastQuestion : undefined} className="ml-auto w-fit max-w-[85%] scroll-mt-28 whitespace-pre-wrap rounded-2xl rounded-br-sm bg-ink px-4 py-2 text-sm text-white">{turn.text}</p>
-            : <div key={index} className="space-y-3"><p className="max-w-[92%] whitespace-pre-wrap text-sm leading-relaxed"><BoldText text={turn.text} /></p>
-              {/* Airbnb and Vrbo searches for its rental suggestions (it can't see their prices). */}
-              {turn.rentals && <RentalLinks search={turn.rentals} />}
+            : <div key={index} className="space-y-3">
+              {/* Airbnb and Vrbo searches for its rental suggestions (it can't see their prices), right under the paragraph
+                  that mentions them rather than at the end of a long reply. */}
+              {splitAtRentals(turn.text, !!turn.rentals).map((part, at) => <Fragment key={at}>
+                {part && <p className="max-w-[92%] whitespace-pre-wrap text-sm leading-relaxed"><BoldText text={part} /></p>}
+                {at === 0 && turn.rentals && <RentalLinks search={turn.rentals} />}
+              </Fragment>)}
               {/* The latest question's answers to tap (choices, dates, who's going) instead of typing. */}
               {/* A health detail they asked it to remember: kept only if they tap Save (Washington's health data law). */}
               {turn.sensitive?.length && index === shownTurns.length - 1 ? <RememberConsent items={turn.sensitive} /> : null}
@@ -740,4 +744,14 @@ function PastChats({ history, currentId, limit, fromTrip = false }: { history: P
     </Link>
   </li>)}</ul>
   {limit && history.length > limit && <button type="button" onClick={() => setAll(value => !value)} className="px-3 py-2 text-xs font-semibold text-link underline">{all ? 'Show fewer' : `Show all ${history.length}`}</button>}</>
+}
+
+// A reply with rental searches, in two: up to the end of the paragraph that mentions Airbnb, Vrbo or rentals (the
+// buttons go there), and the rest. Without that paragraph, the buttons follow the whole reply.
+function splitAtRentals(text: string, rentals: boolean) {
+  if (!rentals) return [text]
+  const paragraphs = text.split(/\n\s*\n/)
+  const at = paragraphs.findIndex(paragraph => /airbnb|vrbo|rental|condo/i.test(paragraph))
+  if (at < 0) return [text]
+  return [paragraphs.slice(0, at + 1).join('\n\n'), paragraphs.slice(at + 1).join('\n\n')]
 }
