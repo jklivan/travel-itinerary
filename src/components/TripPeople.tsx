@@ -21,6 +21,8 @@ export default function TripPeople({ tripId, people, isOwner, viewerId, beside }
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [leaving, setLeaving] = useState(false)
+  // The person whose X was tapped: removing someone asks first (Jen, 12/12: one tap took them off the trip).
+  const [removing, setRemoving] = useState<string | null>(null)
   // Type a name to find a friend in a long list; after inviting someone the panel closes and says so.
   const [query, setQuery] = useState('')
   const [note, setNote] = useState('')
@@ -79,10 +81,19 @@ export default function TripPeople({ tripId, people, isOwner, viewerId, beside }
       <button type="button" disabled={busy === 'link'} onClick={() => void copyLink()} className="btn btn-outline btn-sm"><Link2 size={16} />{busy === 'link' ? 'Making link…' : 'Copy invite link'}</button>
       {people.length > 1 && <div className="space-y-1.5">
         <p className="field-label">On this trip</p>
-        {people.map(person => <div key={person.id} className="flex items-center gap-2 text-sm">
-          <UserAvatar name={person.name} image={person.image} size={28} />
-          <span className="min-w-0 flex-1 truncate">{person.name}{person.status === 'creator' ? ' · started it' : person.status === 'invited' ? ' · invited' : ''}</span>
-          {person.status !== 'creator' && <button type="button" disabled={busy === person.id} onClick={() => void remove(person.id)} aria-label={`Remove ${person.name}`} className="btn-icon"><X size={16} /></button>}
+        {people.map(person => <div key={person.id} className="space-y-1.5">
+          <div className="flex items-center gap-2 text-sm">
+            <UserAvatar name={person.name} image={person.image} size={28} />
+            <span className="min-w-0 flex-1 truncate">{person.name}{person.status === 'creator' ? ' · started it' : person.status === 'invited' ? ' · invited' : ''}</span>
+            {person.status !== 'creator' && <button type="button" disabled={busy === person.id} onClick={() => setRemoving(current => current === person.id ? null : person.id)} aria-expanded={removing === person.id} aria-label={`Remove ${person.name}`} className="btn-icon"><X size={16} /></button>}
+          </div>
+          {removing === person.id && <div className="panel-inset space-y-2 p-3 text-sm">
+            <p>{person.status === 'invited' ? `Cancel ${person.name.split(/\s+/)[0]}’s invite to this trip?` : `Remove ${person.name.split(/\s+/)[0]} from this trip? They won’t be able to see or change it any more.`}</p>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy === person.id} onClick={() => { setRemoving(null); void remove(person.id) }} className="btn btn-danger btn-sm">{person.status === 'invited' ? 'Cancel invite' : 'Remove'}</button>
+              <button type="button" onClick={() => setRemoving(null)} className="btn btn-outline btn-sm">{person.status === 'invited' ? 'Keep it' : 'Cancel'}</button>
+            </div>
+          </div>}
         </div>)}
       </div>}
       <div className="space-y-1.5">
