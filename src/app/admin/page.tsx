@@ -25,6 +25,12 @@ export default async function AdminPage() {
     return { id: user.id, name: user.name, phone: `…${(user.phone ?? '').slice(-4)}`, linked: user.phoneVerifiedAt?.toISOString().slice(0, 10) ?? '', texts, last: texts && thread ? thread.updatedAt.toISOString().slice(0, 10) : '' }
   })
 
+  // Who gets phone notifications: people with the app on a phone that allowed them (a PushDevice each), most recent first.
+  const notified = (await prisma.user.findMany({ where: { pushDevices: { some: {} } }, take: 500,
+    select: { id: true, name: true, pushDevices: { orderBy: { updatedAt: 'desc' }, select: { updatedAt: true } } } }))
+    .map(user => ({ id: user.id, name: user.name, phones: user.pushDevices.length, since: user.pushDevices[0].updatedAt.toISOString().slice(0, 10) }))
+    .sort((a, b) => b.since.localeCompare(a.since))
+
   const spam = (await prisma.user.findMany({ where: { OR: SPAM_NAME_HINTS.map(hint => ({ name: { contains: hint, mode: 'insensitive' as const } })) }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, createdAt: true } }))
     .filter(user => looksLikeSpamName(user.name)).map(user => ({ id: user.id, name: user.name, joined: user.createdAt.toISOString().slice(0, 10) }))
 
@@ -112,6 +118,16 @@ export default async function AdminPage() {
           <thead><tr className="text-xs text-muted"><th className="py-1 font-medium">Name</th><th className="py-1 font-medium">Phone</th><th className="py-1 font-medium">Linked</th><th className="py-1 font-medium">Texts</th><th className="py-1 font-medium">Last</th></tr></thead>
           <tbody>{textRows.map(row => <tr key={row.id} className="border-t border-line-soft">
             <td className="py-1.5"><a href={`/user/${row.id}`} className="text-ink">{row.name}</a></td><td className="py-1.5 text-muted">{row.phone}</td><td className="py-1.5 text-muted">{row.linked}</td><td className="py-1.5">{row.texts}</td><td className="py-1.5 text-muted">{row.last}</td>
+          </tr>)}</tbody>
+        </table>}
+      </section>
+      <section className="panel mb-6 p-5">
+        <h2 className="type-label text-ink">Notifications</h2>
+        <p className="mt-1 text-sm text-muted">{notified.length} {notified.length === 1 ? 'person has' : 'people have'} notifications on ({notified.reduce((sum, row) => sum + row.phones, 0)} phones). A phone counts once it allowed them in the app.</p>
+        {notified.length > 0 && <table className="mt-3 w-full text-left text-sm">
+          <thead><tr className="text-xs text-muted"><th className="py-1 font-medium">Name</th><th className="py-1 font-medium">Phones</th><th className="py-1 font-medium">Last seen</th></tr></thead>
+          <tbody>{notified.map(row => <tr key={row.id} className="border-t border-line-soft">
+            <td className="py-1.5"><a href={`/user/${row.id}`} className="text-ink">{row.name}</a></td><td className="py-1.5">{row.phones}</td><td className="py-1.5 text-muted">{row.since}</td>
           </tr>)}</tbody>
         </table>}
       </section>
