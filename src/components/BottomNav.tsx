@@ -2,21 +2,18 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
-import { BriefcaseBusiness, Compass, Home, Plus } from 'lucide-react'
+import { usePathname } from 'next/navigation'
+import { BriefcaseBusiness, Compass, Home } from 'lucide-react'
 import useBottomToolbar from './useBottomToolbar'
-import PostTripDialog from './PostTripDialog'
 import { NAV_TOUR, NAV_TOUR_KEY, type NavTourStep } from '@/lib/navTour'
 
-const TOUR_TIPS: Record<NavTourStep, string> = { feed: 'See where your friends have been', plan: 'Plan your trip with AI', post: 'Post a trip you’ve taken' }
+const TOUR_TIPS: Record<NavTourStep, string> = { feed: 'See where your friends have been', plan: 'Plan your trip with AI' }
 
-// Feed · Explore · Post · Plan · My Trips, all alike: Post (a trip you've taken, or one of your plans) opens the post
-// sheet, Plan is Postcard's AI planner. Messages live in the header; Saved is reached from Plan with AI and Profile.
+// Feed · Explore · Plan · My Trips, all alike: Plan is Postcard's AI planner. Messages live in the header; Saved is a tab
+// of My Trips. (There was a Post button; trips are posted from My Trips and from the trip itself.)
 export default function BottomNav({ userId }: { pendingCount: number; userId: string | null }) {
   const pathname = usePathname()
-  const router = useRouter()
   const toolbarRef = useBottomToolbar()
-  const [posting, setPosting] = useState(false)
   // The first-run tour (lib/navTour): which tab is highlighted, if any.
   const [tour, setTour] = useState<NavTourStep | null>(null)
   useEffect(() => {
@@ -24,7 +21,7 @@ export default function BottomNav({ userId }: { pendingCount: number; userId: st
     try { saved = localStorage.getItem(NAV_TOUR_KEY) } catch { /* storage unavailable */ }
     if (NAV_TOUR.includes(saved as NavTourStep)) queueMicrotask(() => setTour(saved as NavTourStep))
   }, [pathname])
-  // Tapping the highlighted tab (or × on its tip) moves on to the next one; after Post the tour is done.
+  // Tapping the highlighted tab (or × on its tip) moves on to the next one; after Plan the tour is done.
   function nextStep(from: NavTourStep, skip = false) {
     if (tour !== from) return
     const next = skip ? null : NAV_TOUR[NAV_TOUR.indexOf(from) + 1] ?? null
@@ -39,7 +36,7 @@ export default function BottomNav({ userId }: { pendingCount: number; userId: st
 
   const isFeed = pathname === '/'
   const isExplore = pathname.startsWith('/explore')
-  const isTrips = pathname === '/trips'
+  const isTrips = pathname === '/trips' || pathname === '/saved'
   // Starting a trip (/plan) and the AI planner it links to both count as Plan.
   const isPlanner = pathname === '/plan' || pathname === '/testplan'
 
@@ -54,7 +51,7 @@ export default function BottomNav({ userId }: { pendingCount: number; userId: st
 
   return (
     <div ref={toolbarRef} aria-label="Main navigation" className="app-bottom-nav fixed bottom-0 left-0 right-0 z-50 rounded-t-3xl border-t border-line-soft bg-cream shadow-nav">
-      <div className="max-w-2xl mx-auto grid grid-cols-5 items-center py-1">
+      <div className="max-w-2xl mx-auto grid grid-cols-4 items-center py-1">
         <Link href="/" onClick={() => nextStep('feed')} aria-current={isFeed ? 'page' : undefined} className={`relative ${cls(isFeed)}`}>
           {tip('feed')}
           <span className={`${iconClass(isFeed)} ${glow('feed')}`}><Home size={22} /></span>
@@ -66,11 +63,6 @@ export default function BottomNav({ userId }: { pendingCount: number; userId: st
           <span className={label}>Explore</span>
         </Link>
 
-        <button type="button" onClick={() => { nextStep('post'); if (userId) setPosting(true); else router.push('/login') }} aria-haspopup="dialog" className={`relative ${cls(false)}`}>
-          {tip('post')}
-          <span className={`${iconClass(false)} ${glow('post')}`}><Plus size={22} /></span>
-          <span className={label}>Post</span>
-        </button>
 
         {/* Plan: the Postcard compass star. */}
         <Link href={userId ? '/testplan' : '/login'} onClick={() => nextStep('plan')} aria-current={isPlanner ? 'page' : undefined} className={`relative ${cls(isPlanner)}`}>
@@ -84,7 +76,6 @@ export default function BottomNav({ userId }: { pendingCount: number; userId: st
           <span className={label}>My Trips</span>
         </Link>
       </div>
-      {posting && <PostTripDialog onClose={() => setPosting(false)} />}
     </div>
   )
 }

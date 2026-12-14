@@ -57,10 +57,11 @@ export default function SavedFolderGrid({ folders, total, allPhotos }: { folders
   const [pending, startTransition] = useTransition()
 
   return <>
-    <header className="page-header flex items-center justify-between gap-3">
-      <h1 className="page-title trip-title tracking-normal">Saved</h1>
+    {/* Under My Trips' title and tabs (components/TripsTabs). */}
+    <div className="mb-4 flex items-center justify-between gap-3">
+      <p className="page-subtitle mt-0">Trips you’ve saved from friends and others.</p>
       {!creating && <button type="button" disabled={pending} onClick={() => { setCreating(true); setName(''); setError('') }} className="btn btn-outline btn-sm shrink-0"><Plus size={16} />New folder</button>}
-    </header>
+    </div>
     {creating && <form className="panel mb-5 p-4" onSubmit={event => {
       event.preventDefault(); setError('')
       startTransition(async () => {

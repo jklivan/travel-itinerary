@@ -7,10 +7,11 @@ import Link from 'next/link'
 import SavedFolderGrid, { SavedFolderActions } from '@/components/SavedFolderGrid'
 import SavedFolderPicker from '@/components/SavedFolderPicker'
 import { tripPhotoGallery } from '@/lib/eventPhotos'
+import TripsTabs from '@/components/TripsTabs'
 
 export const metadata: Metadata = { title: 'Saved — Postcard' }
 
-// Saved: trips you've saved from others, sorted into folders.
+// Saved, the third tab of My Trips: trips you've saved from others, sorted into folders.
 export default async function SavedPage({ searchParams }: { searchParams: Promise<{ folder?: string }> }) {
   const { folder } = await searchParams
   const userId = (await auth())?.user?.id
@@ -30,6 +31,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
     ?? trip.photos[0]?.url ?? null
   const firstPhoto = (items: typeof bucketItems) => items.map(item => tripPhoto(item.itinerary)).find(Boolean) ?? null
   if (!openFolder) return <div className="page-wrap">
+    <TripsTabs current="saved" />
     <SavedFolderGrid total={bucketItems.length} allPhotos={[...new Set(bucketItems.map(item => tripPhoto(item.itinerary)).filter((url): url is string => !!url))].slice(0, 2)} folders={folders.map(f => {
       const inFolder = bucketItems.filter(item => item.folderId === f.id)
       return { ...f, count: inFolder.length, photo: firstPhoto(inFolder) }

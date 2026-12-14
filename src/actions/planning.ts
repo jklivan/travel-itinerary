@@ -820,15 +820,6 @@ export async function restoreDeletedPlace(deletedId: string): Promise<Result> {
   } catch (error) { return message(error) }
 }
 
-// Private plans offered by the Post button, newest first, with how many places each has.
-export async function plansForPosting() {
-  const userId = actingUserId() ?? (await auth())?.user?.id
-  if (!userId) return { error: 'Please sign in to post a trip.', plans: [] }
-  const trips = await prisma.itinerary.findMany({ where: { userId, visibility: 'draft' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, title: true, isPlan: true, destinations: { select: { _count: { select: { items: true } } } } } })
-  return { plans: trips.map(trip => ({ id: trip.id, title: trip.title || 'Untitled trip', isPlan: trip.isPlan, places: trip.destinations.reduce((sum, destination) => sum + destination._count.items, 0) })) }
-}
-
 export async function plansForSaving() {
   const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in to save a place.', trips: [] }

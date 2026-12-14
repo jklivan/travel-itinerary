@@ -73,7 +73,7 @@ function tagEnd(text, i) {
 }
 // Fields allowed to look their own way: the search boxes (ui/SearchField and the Explore landing pill) and the
 // snapshot composer, whose fields are styled to match in Stories.module.css.
-const FIELD_EXCEPTIONS = ['components/ui/SearchField', 'components/ExploreLanding', 'components/StoryComposer', 'components/PostTripDialog']
+const FIELD_EXCEPTIONS = ['components/ui/SearchField', 'components/ExploreLanding', 'components/StoryComposer']
 
 test('text boxes, note boxes and dropdowns use the shared field style', () => {
   const handBuilt = tsx.flatMap(path => {
