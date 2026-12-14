@@ -283,8 +283,8 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
     } catch { setPublishMessage('Could not save these details. Please try again.') }
     finally { setPublishing(false) }
   }
-  // Under the title: who it's for (the best guess until it's posted) and the month it starts, as in "Family trip · December 2026".
-  const who = audienceLabel(trip.visibility === 'draft' ? audienceSuggestion ?? trip.audience : trip.audience)
+  // Under the title: who it's for (as set in the pencil's details) and the month it starts, as in "Family trip · December 2026".
+  const who = audienceLabel(trip.audience)
   const subtitle = [who && `${who} trip`, trip.start && new Date(`${trip.start}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })].filter(Boolean).join(' · ')
   const visibility = <span className="inline-flex items-center gap-1.5 text-sm font-medium text-link">{trip.visibility === 'draft' ? <><LockKeyhole size={16} />Private</> : <><Globe size={16} />Posted</>}</span>
   const send = <SendTripButton pill tripId={trip.id} title={trip.title} />
