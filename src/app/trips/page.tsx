@@ -73,14 +73,12 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
   }
   const day = (date: Date, year: boolean) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' })
   const dates = (trip: Trip) => trip.datesFlexible ? null : `${day(trip.startDate, false)} – ${day(trip.endDate, true)}`
-  const upcomingCount = plans.filter(trip => !isPast(trip)).length + postcards.filter(trip => !isPast(trip)).length
-  const pastCount = plans.length + postcards.length - upcomingCount
   const cover = (trip: Trip) => ({ saved: savedCover(trip), focus: trip.coverPhoto ? trip.coverFocus : null, itemId: trip.destinations.flatMap(d => d.items).find(item => item.type !== 'transport')?.id ?? null, stock: stock.get(trip.id) ?? null })
 
   return <div className="page-wrap">
     {/* An emailed trip still importing: reload until its places are in. */}
     {plans.some(trip => stillImporting(trip.importingSince)) && <ImportingNotice message={false} />}
-    <TripsTabs current={past ? 'past' : 'upcoming'} upcoming={upcomingCount} past={pastCount} />
+    <TripsTabs current={past ? 'past' : 'upcoming'} />
     {invites.length > 0 && <section aria-label="Invitations" className="mb-7 space-y-2">
       {invites.map(invite => <Link key={invite.itinerary.id} href={`/join/${invite.itinerary.id}`} className="panel-hint flex items-center gap-3 p-3 text-sm text-ink">
         <UserAvatar name={invite.invitedBy.name} image={invite.invitedBy.image} size={32} />
