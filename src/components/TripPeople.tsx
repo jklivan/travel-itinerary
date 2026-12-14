@@ -10,10 +10,11 @@ import { friendsToInvite, inviteFriend, inviteLink, removeMember } from '@/actio
 
 type Person = { id: string; name: string; image: string | null; status: string }
 
-// Who's planning a trip together (#116), under its title: faces, then Invite (the creator) or Leave (everyone else).
-// Invite opens friends to invite, a link to share, and the people already on it (the creator can remove them).
-// beside: shown after People in the same row (the planner's Send).
-export default function TripPeople({ tripId, people, isOwner, viewerId, beside }: { tripId: string; people: Person[]; isOwner: boolean; viewerId: string; beside?: ReactNode }) {
+// Who's planning a trip together (#116), under its title, in one row with dividers: before (the planner's Private), the
+// faces and how many are planning, then beside at the end (the planner's Send). The creator taps the faces (or Plan
+// together, on their own) for friends to invite, a link to share, and the people already on it, to remove; everyone
+// else has Leave trip.
+export default function TripPeople({ tripId, people, isOwner, viewerId, before, beside }: { tripId: string; people: Person[]; isOwner: boolean; viewerId: string; before?: ReactNode; beside?: ReactNode }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [friends, setFriends] = useState<{ id: string; name: string; image: string | null }[] | null>(null)
@@ -58,16 +59,20 @@ export default function TripPeople({ tripId, people, isOwner, viewerId, beside }
     } catch { setMessage('Could not do that. Please try again.') } finally { setBusy(null) }
   }
 
-  return <div className="mt-2">
-    <div className="flex flex-wrap items-center gap-2">
-      {people.length > 1 && <div className="flex -space-x-2" aria-label={`Planning together: ${joined.map(person => person.name).join(', ')}`}>
-        {joined.slice(0, 6).map(person => <UserAvatar key={person.id} name={person.name} image={person.image} size={28} className="ring-2 ring-paper" />)}
-      </div>}
-      {people.length > 1 && <span className="text-xs text-muted">{joined.length === 1 ? 'Just you so far' : `${joined.length} planning`}{waiting.length ? ` · ${waiting.length} invited` : ''}</span>}
+  const faces = people.length > 1 && <>
+    <span className="flex -space-x-2" aria-hidden="true">{joined.slice(0, 6).map(person => <UserAvatar key={person.id} name={person.name} image={person.image} size={28} className="ring-2 ring-paper" />)}</span>
+    <span className="text-sm text-muted">{joined.length === 1 ? 'Just you so far' : `${joined.length} planning`}{waiting.length ? ` · ${waiting.length} invited` : ''}</span>
+  </>
+  const divider = <span aria-hidden="true" className="h-6 w-px bg-line" />
+  return <div className="mt-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line-soft pb-3">
+      {before}{before && divider}
       {isOwner
-        ? <button type="button" onClick={() => void show()} aria-expanded={open} className="chip"><UserPlus size={14} />{people.length > 1 ? 'People' : 'Plan together'}</button>
-        : <button type="button" onClick={() => setLeaving(true)} className="chip">Leave trip</button>}
-      {beside}
+        ? people.length > 1
+          ? <button type="button" onClick={() => void show()} aria-expanded={open} aria-label={`People: ${joined.map(person => person.name).join(', ')}${waiting.length ? `, ${waiting.length} invited` : ''}`} className="inline-flex min-h-11 items-center gap-2">{faces}</button>
+          : <button type="button" onClick={() => void show()} aria-expanded={open} className="chip"><UserPlus size={14} />Plan together</button>
+        : <>{faces && <span className="inline-flex items-center gap-2" aria-label={`Planning together: ${joined.map(person => person.name).join(', ')}`}>{faces}</span>}<button type="button" onClick={() => setLeaving(true)} className="chip">Leave trip</button></>}
+      {beside && <span className="ml-auto flex items-center gap-3">{divider}{beside}</span>}
     </div>
     {leaving && <div className="panel-inset mt-2 space-y-2 p-3 text-sm">
       <p>Leave this trip? It comes off your plans; the others keep planning it.</p>

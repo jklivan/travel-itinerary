@@ -13,7 +13,7 @@ import styles from '../../itinerary/[id]/places.module.css'
 import planningStyles from './Planner.module.css'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, UserRound, Check, Hotel, Utensils, Camera, Plane, Pencil, Sparkles, Users, EyeOff } from 'lucide-react'
+import { CalendarDays, Clock, Plus, MapPin, Trash2, LockKeyhole, Globe, UserRound, Check, Hotel, Utensils, Camera, Plane, Pencil, Sparkles, Users, EyeOff } from 'lucide-react'
 import { addDays, daysBetween, isDate, tripDay, whenLabel } from '@/lib/placeDates'
 import { addPlanPlace, removeTripPhoto, setPlanStartDate, editPlanPlace, savePlanDetails, removePlanPlace, savePublishDetails, sharePlan, removePlanDestination, renamePlanDestination, mergePlanDestination, setPlanDays, deletePlanDay, setPlaceDay, setPlaceTime, applyDayPlan, setTripCover, setPlacePrivate, setDayOrder } from '@/actions/planning'
 import PlanImport from '@/components/PlanImport'
@@ -40,11 +40,10 @@ import PlacePhoto from '@/components/PlacePhoto'
 import { placeTown } from '@/lib/placeTown'
 import { TripDates } from '@/lib/tripPhotos'
 import PhotoSorter from '@/components/PhotoSorter'
-import TripAIChat, { type TripAI } from './TripAIChat'
 import ForgotToPost from './ForgotToPost'
 import SendTripButton from '@/components/SendTripButton'
 import ShareToInstagram from '@/components/ShareToInstagram'
-import { AUDIENCES } from '@/lib/audience'
+import { AUDIENCES, audienceLabel } from '@/lib/audience'
 import { DateFields, inputClass, buttonClass } from '../NewPlanForm'
 import { tagMeta } from '@/lib/tags'
 import { samePlanDestination } from '@/lib/planPlaceIdentity'
@@ -86,7 +85,7 @@ function postFormatOf(trip: Trip): 'guide' | 'day-trip' | 'itinerary' {
   return days >= 2 ? 'itinerary' : days === 1 ? 'day-trip' : 'guide'
 }
 
-export default function Planner({ trip, been = false, ai = null, audienceSuggestion, planDays = false, initialImport = false, firstImport = false, initialDetails = false, initialPost = false, inboxAddress = null }: { trip: Trip; inboxAddress?: string | null; been?: boolean; ai?: TripAI | null; audienceSuggestion?: string; planDays?: boolean; initialImport?: boolean; firstImport?: boolean; initialDetails?: boolean; initialPost?: boolean }) {
+export default function Planner({ trip, been = false, audienceSuggestion, planDays = false, initialImport = false, firstImport = false, initialDetails = false, initialPost = false, inboxAddress = null }: { trip: Trip; inboxAddress?: string | null; been?: boolean; audienceSuggestion?: string; planDays?: boolean; initialImport?: boolean; firstImport?: boolean; initialDetails?: boolean; initialPost?: boolean }) {
   const router = useRouter()
   // A shared plan keeps itself up to date: every few seconds (while on screen) it checks whether anyone changed the
   // trip and, if so, refreshes in place (not while you're typing in a box, so nothing you're writing is lost).
@@ -111,10 +110,7 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
   // Also on arriving from the AI chat with places it didn't give days (?days=1).
   const [aiAfterDays, setAiAfterDays] = useState(planDays)
   // The trip's AI chat at the top: open when just arrived from it (or asked about a place), folded otherwise.
-  const [chatOpen, setChatOpen] = useState(!!ai?.open)
-  const [askedAbout, setAskedAbout] = useState(ai?.ask ?? '')
-  if ((ai?.ask ?? '') !== askedAbout) { setAskedAbout(ai?.ask ?? ''); if (ai?.ask) setChatOpen(true) }
-  const chatRef = useRef<HTMLDivElement>(null)
+  const [detailsOpen, setDetailsOpen] = useState(initialDetails)
   // Trips imported before the import set a length: places are on days but the trip has none, so save it from the
   // last day once, instead of asking how many days.
   const lastScheduledDay = Math.max(0, ...trip.destinations.flatMap(d => d.items.flatMap(item => item.day === null ? [] : [item.day])))
@@ -287,30 +283,39 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
     } catch { setPublishMessage('Could not save these details. Please try again.') }
     finally { setPublishing(false) }
   }
+  // Under the title: who it's for (the best guess until it's posted) and the month it starts, as in "Family trip · December 2026".
+  const who = audienceLabel(trip.visibility === 'draft' ? audienceSuggestion ?? trip.audience : trip.audience)
+  const subtitle = [who && `${who} trip`, trip.start && new Date(`${trip.start}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })].filter(Boolean).join(' · ')
+  const visibility = <span className="inline-flex items-center gap-1.5 text-sm font-medium text-link">{trip.visibility === 'draft' ? <><LockKeyhole size={16} />Private</> : <><Globe size={16} />Posted</>}</span>
+  const send = <SendTripButton pill tripId={trip.id} title={trip.title} />
   // Where the iPhone photo picker opens: the trip's dates, else the dates of its bookings (a dated flight or hotel).
   const bookedDates = places.flatMap(place => [place.date, place.endDate].filter((date): date is string => !!date)).sort()
   const photoDates = trip.start && trip.end ? { start: trip.start, end: trip.end } : bookedDates.length ? { start: bookedDates[0], end: bookedDates[bookedDates.length - 1] } : null
   return <DayNames.Provider value={dayName}><GroupTrip.Provider value={!!trip.people?.some(person => person.status === 'joined')}><TripDates.Provider value={photoDates}><div className="mx-auto max-w-2xl px-4 pb-6 pt-2 text-ink"
     onDragOver={event => { if (carriesFiles(event)) event.preventDefault() }}
     onDrop={event => { const files = importable(event.dataTransfer.files); if (!files.length) return; event.preventDefault(); setAdding(null); setSortingPhotos(false); setImportFiles({ files, key: Date.now() }); setImporting(true) }}>
-    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-link"><LockKeyhole size={14} />{trip.visibility === 'draft' ? ((trip.people?.filter(person => person.status !== 'invited').length ?? 0) > 1 ? `Private plan · ${trip.people!.filter(person => person.status !== 'invited').length} of you` : 'Private plan · Only you') : 'Shared trip'}
-      {/* A posted trip opens as posted; Done editing goes back there. */}
-      {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto text-sm font-semibold normal-case tracking-normal text-link underline underline-offset-2">Done editing</Link>}</div>
-    <h1 className="trip-title mt-1 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}</h1>
-    {/* Group trips: who's planning it, and Invite (the creator) or Leave. */}
-    {/* A trip you've been on (and not planned as a group): tag who went with you (#212), instead of Plan together. */}
-    {/* Send (the share icon): the trip's link by Messages, WhatsApp…, view-only while private; beside People, the same size. */}
-    {trip.viewerId && been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined') ? <><TripTags tripId={trip.id} /><div className="mt-2 flex"><SendTripButton pill tripId={trip.id} title={trip.title} /></div></>
-      : trip.viewerId && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1) ? <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} beside={<SendTripButton pill tripId={trip.id} title={trip.title} />} />
-      : <div className="mt-2 flex"><SendTripButton pill tripId={trip.id} title={trip.title} /></div>}
+    {/* The title with a pencil (the trip's name, dates and cover photo), who it's for and when, then one row: Private,
+      who's planning it, Send (Jen's layout, 12/14). A posted trip opens as posted; Done editing goes back there. */}
+    <div className="flex items-start gap-2">
+      <h1 className="trip-title min-w-0 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}</h1>
+      <button type="button" aria-label="Edit trip details: name, dates, cover photo" aria-expanded={detailsOpen} aria-controls="trip-details" onClick={() => setDetailsOpen(open => !open)} className="mt-2 inline-flex size-9 shrink-0 items-center justify-center text-link"><Pencil size={18} /></button>
+      {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto mt-3 shrink-0 text-sm font-semibold text-link underline underline-offset-2">Done editing</Link>}
+    </div>
+    {subtitle && <p className="mt-1 text-base text-muted">{subtitle}</p>}
+    {detailsOpen && <div id="trip-details" className="mt-2 scroll-mt-24"><DetailsForm key={`${trip.title}:${trip.start}:${trip.end}`} trip={trip} /></div>}
+    {/* Group trips: who's planning it (tap for People: invite, remove) or Leave. A trip you've been on (and not planned
+      as a group): tag who went with you (#212), under the row. Send: the trip's link by Messages, WhatsApp… */}
+    {trip.viewerId && !(been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined')) && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1)
+      ? <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} before={visibility} beside={send} />
+      : <><div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-soft pb-3">{visibility}<span className="ml-auto">{send}</span></div>
+        {trip.viewerId && been && trip.isOwner !== false && <TripTags tripId={trip.id} />}</>}
     {/* A posted trip keeps showing where it is and what it's posted with (budget, who it's for, tags), as on its page. */}
     {trip.visibility !== 'draft' && <div className="mt-2 [&>*:last-child]:mb-0"><TripDescriptors trip={trip} /></div>}
     {/* A posted trip can go on Instagram as a picture (its link opens for anyone). */}
     {trip.visibility !== 'draft' && <div className="mt-2"><ShareToInstagram tripId={trip.id} title={trip.title}
       photos={[...new Set([trip.coverPhoto, ...(trip.tripPhotos ?? []), ...places.flatMap(place => place.photos)].filter((url): url is string => !!url))]} /></div>}
-    <div className="mt-1"><details id="trip-details" open={initialDetails || undefined} className="scroll-mt-24"><summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-sm text-link [&::-webkit-details-marker]:hidden"><Pencil size={14} /><span className="font-semibold">Edit trip details</span><span className="text-muted">· name, dates, cover photo</span></summary><DetailsForm key={`${trip.title}:${trip.start}:${trip.end}`} trip={trip} /></details></div>
     {/* One row of compact actions, so the places start higher up the screen. */}
-    <div ref={actionsRef} className={`sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid ${['grid-cols-3', 'grid-cols-4', 'grid-cols-5'][Number(friendsShown) + Number(!ai)]} items-start gap-2 bg-paper px-1 py-2`}>
+    <div ref={actionsRef} className={`sticky top-[var(--app-header-height,0px)] z-20 -mx-1 mt-1 grid ${friendsShown ? 'grid-cols-4' : 'grid-cols-3'} items-start gap-2 bg-paper px-1 py-2`}>
       {/* The whole trip's photos at once, then tap them into places. */}
       <button type="button" onClick={() => { setImporting(false); setSortingPhotos(false); setAdding(current => current?.at === 'top' ? null : { at: 'top' }) }} aria-expanded={adding?.at === 'top'} className={action}><span className={`${actionIcon} border-ink bg-ink text-white`}><Plus size={22} /></span>Add a place</button>
       {/* Friends' trips to the same places, to copy places from: second, as it matters most after adding (Jen, 12/9). */}
@@ -321,18 +326,12 @@ export default function Planner({ trip, been = false, ai = null, audienceSuggest
         {nudgeImport && <><span aria-hidden="true" className="absolute -inset-x-2 -top-2 bottom-[-0.5rem] -z-10 rounded-full bg-mist" />
           <span className="absolute bottom-full left-1/2 z-10 mb-0 w-44 -translate-x-1/2 rounded-2xl bg-mist px-3 py-1.5 text-center text-xs font-medium leading-snug text-link shadow-card after:absolute after:left-1/2 after:top-full after:-translate-x-1/2 after:border-x-[7px] after:border-t-[7px] after:border-x-transparent after:border-t-mist">Have an itinerary or notes? Import them here.</span></>}
         <span className={`${actionIcon} ${nudgeImport ? 'border-mist-line bg-mist text-link' : 'border-line bg-card text-ink'}`}><FileDown size={22} strokeWidth={1.75} /></span>Import notes or files</button>
-      {/* Plan with AI is the chat below (Chat with AI about this trip); someone who joined the trip opens it on its own page instead. */}
-      {!ai && <Link href={`/testplan?trip=${trip.id}&from=planner`} className={action}><span className={`${actionIcon} border-mist-line bg-mist text-ink`}><Sparkles size={22} strokeWidth={1.75} /></span>Plan with AI</Link>}
     </div>
-    {/* The trip's AI, side by side: the chat (every trip has it) and day planning, which fills in the places without
-      a day (a suggestion to review first). Day planning shows only while some places have no day; no re-planning the
-      whole trip (Plan with AI does that). Either one opened (the chat, the suggested days) takes the full width. */}
-    {(ai || planDaysShown) && <div className="mb-4 grid grid-cols-2 items-start gap-3">
-      {ai && <TripAIChat ref={chatRef} ai={ai} open={chatOpen} onToggle={setChatOpen} className={chatOpen || !planDaysShown ? 'col-span-2' : ''} />}
-      {planDaysShown && <OrganizeWithAI tripId={trip.id} places={places} canFill={places.some(p => p.day === null)} wide={!ai || chatOpen}
-        hasDays={!!trip.durationDays} autoStart={aiAfterDays && !!trip.durationDays} onStarted={() => setAiAfterDays(false)}
-        onNeedDays={() => { setAiAfterDays(true); setTab('itinerary'); requestAnimationFrame(() => { const input = document.getElementById(`trip-days-${trip.id}`); input?.scrollIntoView({ block: 'center', behavior: 'smooth' }); input?.focus() }) }} />}
-    </div>}
+    {/* Day planning: fills in the places without a day (a suggestion to review first), while some have none. The AI
+      chat is the bottom bar's Plan (Jen, 12/14: no chat on the trip page). */}
+    {planDaysShown && <div className="mb-4"><OrganizeWithAI tripId={trip.id} places={places} canFill={places.some(p => p.day === null)} wide
+      hasDays={!!trip.durationDays} autoStart={aiAfterDays && !!trip.durationDays} onStarted={() => setAiAfterDays(false)}
+      onNeedDays={() => { setAiAfterDays(true); setTab('itinerary'); requestAnimationFrame(() => { const input = document.getElementById(`trip-days-${trip.id}`); input?.scrollIntoView({ block: 'center', behavior: 'smooth' }); input?.focus() }) }} /></div>}
     {needsPlace && !places.length && <p role="alert" className="panel-hint mb-3 p-3 text-sm text-ink">Add at least one place before you post this trip: a place you stayed, ate or visited.</p>}
     <div ref={panelsRef}>
     {addForm('top')}
