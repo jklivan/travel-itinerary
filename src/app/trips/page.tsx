@@ -62,7 +62,9 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
     || (a.datesFlexible ? b.createdAt.getTime() - a.createdAt.getTime() : past ? b.startDate.getTime() - a.startDate.getTime() : a.startDate.getTime() - b.startDate.getTime()))
   // Private and posted together, then by month (trips without dates last).
   const trips = inOrder([...plans.map(trip => ({ ...trip, posted: false })), ...postcards.map(trip => ({ ...trip, posted: true }))].filter(trip => isPast(trip) === past))
-  const monthOf = (trip: Trip) => trip.datesFlexible ? 'No dates yet' : trip.startDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  // Trips before 2025 go by year only (Jen, 12/14): years back, a heading per month is too many.
+  const monthOf = (trip: Trip) => trip.datesFlexible ? 'No dates yet' : trip.startDate.getUTCFullYear() < 2025 ? String(trip.startDate.getUTCFullYear())
+    : trip.startDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
   // One heading per month (Map keeps the order trips first appear in).
   const byMonth = new Map<string, typeof trips>()
   for (const trip of trips) byMonth.set(monthOf(trip), [...(byMonth.get(monthOf(trip)) ?? []), trip])
