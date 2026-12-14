@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { ArrowUp, ChevronDown, ChevronRight } from 'lucide-react'
 import Image from 'next/image'
+import TextingNote, { type Texting } from './TextingNote'
 import { BUDGETS, TRAVELERS, VIBES, type TravelPreferences } from '@/lib/travelPreferences'
 
 // What the start page loads besides the past chats: up to three photos from trips people they follow posted (the
@@ -19,7 +20,7 @@ const TILTS = ['-rotate-6 translate-y-2', 'z-10 -translate-y-1', 'rotate-6 trans
 // Plan with Postcard's start page (the bottom bar's Plan button), just the AI: polaroids, the question box, optional
 // trip preferences (passed to the planner with the question) and the past chats. New trips, imports, plans to carry
 // on with and Saved are all in My Trips.
-export default function PlanLanding({ landing, history, busy, onSend }: { landing: Landing; history: { id: string; topic: string }[]; busy: boolean; onSend: (text: string, preferences?: TravelPreferences) => void }) {
+export default function PlanLanding({ landing, texting, history, busy, onSend }: { landing: Landing; texting: Texting | null; history: { id: string; topic: string }[]; busy: boolean; onSend: (text: string, preferences?: TravelPreferences) => void }) {
   const [text, setText] = useState('')
   const [showPreferences, setShowPreferences] = useState(false)
   const [allChats, setAllChats] = useState(false)
@@ -38,6 +39,7 @@ export default function PlanLanding({ landing, history, busy, onSend }: { landin
   return <div className="mx-auto max-w-2xl px-4 pb-7 pt-4 text-ink">
     {/* Jen's layout (#216): no box; the title first, then the photos, the question and the ways in, like the other pages. */}
     <section aria-labelledby="plan-heading">
+      {texting && <TextingNote texting={texting} className="mb-4" />}
       <h1 id="plan-heading" className="page-title whitespace-nowrap">Plan with Postcard</h1>
       <p className="page-subtitle !text-base !text-ink-soft">Ideas, itineraries, hotels and restaurants, based on what you and your friends love.</p>
       {/* Three polaroids of trips (friends' when they've posted some), slightly fanned. */}

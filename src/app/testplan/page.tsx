@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import TestPlanner, { type Turn } from './TestPlanner'
 import type { Landing } from './PlanLanding'
 import { SETUP_MESSAGE } from '@/lib/travelPreferences'
+import { POSTCARD_NUMBER, displayPhone, textingAllowed } from '@/lib/sendblue'
 import { nameChat } from '@/lib/chatTitle'
 import { usualTravelers } from '@/lib/usualTravelers'
 
@@ -43,7 +44,9 @@ export default async function TestPlanPage({ searchParams }: { searchParams: Pro
         : turns.some(turn => turn.role === 'assistant') ? await nameChat(past.id, turns, past.updatedAt) : null
       return { id: past.id, topic: named?.title || chatTopic(turns, past.trip?.title), summary: named?.summary || undefined, updatedAt: past.updatedAt.toISOString() }
     }))
-  const [trip, usual] = await Promise.all([tripId ? findPlannerTrip(userId, tripId) : null, usualTravelers(userId)])
+  const [trip, usual, me] = await Promise.all([tripId ? findPlannerTrip(userId, tripId) : null, usualTravelers(userId), prisma.user.findUnique({ where: { id: userId }, select: { email: true, phone: true } })])
+  // The note at the top about texting Postcard instead (app/testplan/TextingNote).
+  const texting = me && (me.phone || textingAllowed(me.email)) ? { linked: !!me.phone, number: POSTCARD_NUMBER, label: displayPhone(POSTCARD_NUMBER) } : null
   // ?ask= (from "Ask AI about this place" in the planner): start a question about that place.
   const askPlace = ask ? trip?.destinations.flatMap(d => d.items.map(item => ({ item, d }))).find(({ item }) => item.id === ask) : undefined
   const initialDraft = askPlace ? `Tell me more about ${askPlace.item.name} (${[askPlace.d.name, askPlace.d.country].filter(Boolean).join(', ')}): ` : ''
@@ -55,6 +58,6 @@ export default async function TestPlanPage({ searchParams }: { searchParams: Pro
   const landing: Landing | null = !chat && !trip && !fresh ? await prisma.itinerary.findMany({ where: { visibility: { not: 'draft' }, coverPhoto: { not: null }, user: { followers: { some: { followerId: userId, status: 'accepted' } } } },
     orderBy: { publishedAt: 'desc' }, take: 12, select: { coverPhoto: true } })
     .then(friendTrips => ({ heroPhotos: [...new Set(friendTrips.map(row => row.coverPhoto).filter(usable))].slice(0, 3) })) : null
-  return <TestPlanner usualTravelers={usual} key={`${chat?.id ?? `new:${tripId ?? ''}`}:${ask ?? ''}`} landing={landing} initialDraft={initialDraft} fromPlanner={from === 'planner'} history={history} chat={chat && { id: chat.id, turns: chat.turns as unknown as Turn[] }} trip={trip && plannerTripProps(trip, userId)} />
+  return <TestPlanner usualTravelers={usual} texting={texting} key={`${chat?.id ?? `new:${tripId ?? ''}`}:${ask ?? ''}`} landing={landing} initialDraft={initialDraft} fromPlanner={from === 'planner'} history={history} chat={chat && { id: chat.id, turns: chat.turns as unknown as Turn[] }} trip={trip && plannerTripProps(trip, userId)} />
 }
 

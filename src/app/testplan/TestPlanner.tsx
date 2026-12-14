@@ -24,6 +24,7 @@ import { linkPlanChat } from '@/actions/planChat'
 import { tripMapLookupKey, validMapLocation, type TripMapPlace } from '@/lib/tripMapPlaces'
 import { BUDGETS, PICKS_PREFIX, SETUP_MESSAGE, TRAVELER_LABELS, type TravelPreferences } from '@/lib/travelPreferences'
 import PlanLanding, { type Landing } from './PlanLanding'
+import TextingNote, { type Texting } from './TextingNote'
 import AskPicker, { type Ask } from './AskPicker'
 import { readTravelers, type UsualTravelers } from '@/lib/travelers'
 import { audienceFor } from '@/lib/audience'
@@ -74,7 +75,7 @@ async function savedAnswer(id: string, expected: number): Promise<Turn[] | null>
   return null
 }
 
-export default function TestPlanner({ embedded = false, usualTravelers = null, trip: initialTrip, chat, history, landing = null, initialDraft = '', fromPlanner = false }: { embedded?: boolean; usualTravelers?: UsualTravelers | null; fromPlanner?: boolean; initialDraft?: string; trip: Trip | null; chat: { id: string; turns: Turn[] } | null; history: PastChat[]; landing?: Landing | null }) {
+export default function TestPlanner({ embedded = false, texting = null, usualTravelers = null, trip: initialTrip, chat, history, landing = null, initialDraft = '', fromPlanner = false }: { embedded?: boolean; texting?: Texting | null; usualTravelers?: UsualTravelers | null; fromPlanner?: boolean; initialDraft?: string; trip: Trip | null; chat: { id: string; turns: Turn[] } | null; history: PastChat[]; landing?: Landing | null }) {
   const router = useRouter()
   // The trip the chat is filling, kept here so adding places updates "Your trip" in place (no page reload).
   const [trip, setTrip] = useState<Trip | null>(initialTrip)
@@ -510,7 +511,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
 
   // A new chat that isn't about a trip starts on the Plan with Postcard page; asking switches to the chat.
   if (onLanding) return <>
-    <PlanLanding landing={landing} history={history} busy={thinking} onSend={(text, preferences) => void send(text, preferences)} />
+    <PlanLanding landing={landing} texting={texting} history={history} busy={thinking} onSend={(text, preferences) => void send(text, preferences)} />
     {error && <p role="alert" className="mx-auto max-w-2xl px-4 pb-6 text-sm text-danger">{error}</p>}
   </>
 
@@ -538,6 +539,7 @@ export default function TestPlanner({ embedded = false, usualTravelers = null, t
           </div></article>)}</div></section> })}
       </section>}
 
+      {texting && !embedded && <TextingNote texting={texting} />}
       {/* Above the chat: start over, or (on phones) open a past conversation. From a trip's planner, those are the
           trip's own chats, and the trip's places sit below the chat on phones so the chat comes first. */}
       <div className="flex gap-2">
