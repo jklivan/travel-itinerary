@@ -29,7 +29,7 @@ export default function PlanLanding({ texting, history, busy, onSend, composer }
     </section>}
     {texting && <TextingNote texting={texting} className="mt-4" />}
 
-    <section className="mt-10" aria-labelledby="plan-heading">
+    <section className="mt-8" aria-labelledby="plan-heading">
       <h2 id="plan-heading" className="page-title">Where are we going?</h2>
       <p className="mt-2 font-[family-name:var(--font-playfair)] text-lg text-ink-soft">Let’s plan something you’ll love.</p>
       <p className="mt-8 font-[family-name:var(--font-playfair)] italic text-ink-soft">A few ideas to get started</p>
@@ -39,13 +39,13 @@ export default function PlanLanding({ texting, history, busy, onSend, composer }
       </li>)}</ul>
     </section>
 
-    {history.length > 0 && <section className="mt-10" aria-labelledby="continue-heading">
+    {history.length > 0 && <section className="mt-8" aria-labelledby="continue-heading">
       <h2 id="continue-heading" className="type-body font-semibold text-link">Continue planning</h2>
       <ul className="mt-3 space-y-2">{history.slice(0, 3).map(chat => <li key={chat.id}><Link href={`/testplan?chat=${chat.id}`} className="panel flex min-h-14 items-center gap-3 px-4 py-3 text-sm text-ink transition-colors hover:bg-cream">
         <MessageCircle size={18} className="shrink-0 text-link" /><span className="min-w-0 flex-1 truncate">{chat.topic}</span><ChevronRight size={18} className="shrink-0 text-link" /></Link></li>)}</ul>
     </section>}
 
-    {/* The message box sits at the bottom, just above the bottom bar. */}
-    <div className="mt-auto pt-8">{composer}</div>
+    {/* The message box stays at the bottom of the screen, just above the bottom bar, while the page scrolls under it. */}
+    <div className="sticky bottom-[calc(var(--app-bottom-clearance)-1.5rem)] z-10 -mx-4 mt-auto bg-paper px-4 pb-[calc(0.75rem+1.5rem)] pt-3">{composer}</div>
   </div>
 }

@@ -511,7 +511,7 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
 
   // A new chat that isn't about a trip starts on the Plan with Postcard page; asking switches to the chat.
   if (onLanding) return <>
-    <PlanLanding texting={texting} history={history} busy={thinking} onSend={text => void send(text)} composer={composerForm(true)} />
+    <PlanLanding texting={texting} history={history} busy={thinking} onSend={text => void send(text)} composer={composerForm(false)} />
     {error && <p role="alert" className="mx-auto max-w-2xl px-4 pb-6 text-sm text-danger">{error}</p>}
   </>
 
