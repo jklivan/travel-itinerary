@@ -57,20 +57,16 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
   const isPast = (trip: Trip) => trip.datesFlexible ? trip.publishedAt !== null : trip.endDate.toISOString().slice(0, 10) < today
   const items = (trip: Trip) => trip.destinations.flatMap(d => d.items)
   const readyToPost = (trip: Trip) => items(trip).some(item => item.rating) && (trip.photos.some(photo => !photo.isStock) || items(trip).some(item => item.photoUrl || item.photoUrls.length))
-  // In trip date order: Upcoming soonest first, then trips without dates (newest added first); Past most recent first,
-  // a trip without dates going by when it was added.
-  const when = (trip: Trip) => (trip.datesFlexible ? trip.createdAt : trip.startDate).getTime()
-  const inOrder = <T extends Trip>(trips: T[]) => past ? [...trips].sort((a, b) => when(b) - when(a))
-    : [...trips].sort((a, b) => Number(a.datesFlexible) - Number(b.datesFlexible) || (a.datesFlexible ? b.createdAt.getTime() - a.createdAt.getTime() : a.startDate.getTime() - b.startDate.getTime()))
+  // In trip date order, trips without dates last (newest added first): Upcoming soonest first, Past most recent first.
+  const inOrder = <T extends Trip>(trips: T[]) => [...trips].sort((a, b) => Number(a.datesFlexible) - Number(b.datesFlexible)
+    || (a.datesFlexible ? b.createdAt.getTime() - a.createdAt.getTime() : past ? b.startDate.getTime() - a.startDate.getTime() : a.startDate.getTime() - b.startDate.getTime()))
   // Private and posted together, then by month (trips without dates last).
   const trips = inOrder([...plans.map(trip => ({ ...trip, posted: false })), ...postcards.map(trip => ({ ...trip, posted: true }))].filter(trip => isPast(trip) === past))
   const monthOf = (trip: Trip) => trip.datesFlexible ? 'No dates yet' : trip.startDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-  const months: { month: string; trips: typeof trips }[] = []
-  for (const trip of trips) {
-    const month = monthOf(trip)
-    if (months.at(-1)?.month === month) months.at(-1)!.trips.push(trip)
-    else months.push({ month, trips: [trip] })
-  }
+  // One heading per month (Map keeps the order trips first appear in).
+  const byMonth = new Map<string, typeof trips>()
+  for (const trip of trips) byMonth.set(monthOf(trip), [...(byMonth.get(monthOf(trip)) ?? []), trip])
+  const months = [...byMonth].map(([month, trips]) => ({ month, trips }))
   const day = (date: Date, year: boolean) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' })
   const dates = (trip: Trip) => trip.datesFlexible ? null : `${day(trip.startDate, false)} – ${day(trip.endDate, true)}`
   const cover = (trip: Trip) => ({ saved: savedCover(trip), focus: trip.coverPhoto ? trip.coverFocus : null, itemId: trip.destinations.flatMap(d => d.items).find(item => item.type !== 'transport')?.id ?? null, stock: stock.get(trip.id) ?? null })
