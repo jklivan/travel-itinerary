@@ -52,12 +52,7 @@ export default async function TestPlanPage({ searchParams }: { searchParams: Pro
   const initialDraft = askPlace ? `Tell me more about ${askPlace.item.name} (${[askPlace.d.name, askPlace.d.country].filter(Boolean).join(', ')}): ` : ''
   // A new chat that isn't about a trip opens on the Plan with Postcard start page (not one started from a chat).
   // "Start a new chat" (?new=1) stays in the chat, blank, instead of going back to the start page.
-  // Photos next/image can show (our uploads, stock photos); Google place photos are left out here.
-  const usable = (url: string | null | undefined): url is string => !!url && /^https:\/\/([a-z0-9-]+\.public\.blob\.vercel-storage\.com|images\.pexels\.com|images\.unsplash\.com)\//.test(url)
-  // The three photos at the top: covers of trips posted by people you follow (newest first).
-  const landing: Landing | null = !chat && !trip && !fresh ? await prisma.itinerary.findMany({ where: { visibility: { not: 'draft' }, coverPhoto: { not: null }, user: { followers: { some: { followerId: userId, status: 'accepted' } } } },
-    orderBy: { publishedAt: 'desc' }, take: 12, select: { coverPhoto: true } })
-    .then(friendTrips => ({ heroPhotos: [...new Set(friendTrips.map(row => row.coverPhoto).filter(usable))].slice(0, 3) })) : null
+  const landing: Landing | null = !chat && !trip && !fresh ? {} : null
   return <TestPlanner usualTravelers={usual} texting={texting} key={`${chat?.id ?? `new:${tripId ?? ''}`}:${ask ?? ''}`} landing={landing} initialDraft={initialDraft} fromPlanner={from === 'planner'} history={history} chat={chat && { id: chat.id, turns: chat.turns as unknown as Turn[] }} trip={trip && plannerTripProps(trip, userId)} />
 }
 
