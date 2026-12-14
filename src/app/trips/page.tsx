@@ -25,8 +25,8 @@ const tripSelect = {
 
 // My Trips, in three tabs (components/TripsTabs): Upcoming (trips still ahead, or plans with no dates yet), Past (trips
 // whose dates have gone by, and trips you've posted without dates) and Saved (/saved). Upcoming and Past go by month,
-// the next trip shown large. A trip that isn't posted yet has a Post button; a past one with ratings and photos is
-// ready to post, and its button pulses.
+// the first trip (the next one, or the most recent) shown large. A trip that isn't posted yet has a Post button; a past
+// one with ratings and photos is ready to post, and its button pulses.
 export default async function MyTripsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const past = (await searchParams).tab === 'past'
   const userId = (await auth())?.user?.id
@@ -95,8 +95,8 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
         const detail = !trip.posted && stillImporting(trip.importingSince) ? 'Importing your trip…' : [dates(trip), places, trip.posted ? 'Posted' : null].filter(Boolean).join(' · ')
         // Plans go straight to /plan: the trip editor's redirect there fails during in-app navigation.
         return trip.posted
-          ? <TripRow key={trip.id} id={trip.id} big={!past && group === 0 && index === 0} href={`/itinerary/${trip.id}`} title={trip.title || 'Untitled trip'} photo={cover(trip)} detail={detail} cta="View postcard →" />
-          : <TripRow key={trip.id} id={trip.id} big={!past && group === 0 && index === 0} href={`/plan/${trip.id}`} postHref={trip.userId === userId ? `/plan/${trip.id}?post=1` : undefined} title={trip.title || 'Untitled trip'} photo={cover(trip)} detail={detail} cta="Keep planning →" ready={past && trip.userId === userId && readyToPost(trip)} own={trip.userId === userId} newMessages={unread.has(trip.id)}
+          ? <TripRow key={trip.id} id={trip.id} big={group === 0 && index === 0} href={`/itinerary/${trip.id}`} title={trip.title || 'Untitled trip'} photo={cover(trip)} detail={detail} cta="View postcard →" />
+          : <TripRow key={trip.id} id={trip.id} big={group === 0 && index === 0} href={`/plan/${trip.id}`} postHref={trip.userId === userId ? `/plan/${trip.id}?post=1` : undefined} title={trip.title || 'Untitled trip'} photo={cover(trip)} detail={detail} cta="Keep planning →" ready={past && trip.userId === userId && readyToPost(trip)} own={trip.userId === userId} newMessages={unread.has(trip.id)}
             people={trip.members.length ? { joined: [trip.user, ...trip.members.filter(member => member.status === 'joined').map(member => member.user!)], invited: trip.members.filter(member => member.status === 'invited').length } : undefined} />
       })}</div>
     </section>)
@@ -104,7 +104,7 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
   </div>
 }
 
-// big: the next trip, with its cover across the card.
+// big: the first trip in the tab, with its cover across the card.
 function TripRow({ id, href, postHref, title, photo, detail, cta, own = true, people, newMessages = false, ready = false, big = false }: { postHref?: string; ready?: boolean; big?: boolean; newMessages?: boolean; id: string; href: string; title: string; photo: { saved: string | null; itemId: string | null; stock: string | null; focus?: string | null }; detail: string; cta: string; own?: boolean
   // Group trips: everyone planning it (the creator first) and how many are invited.
   people?: { joined: { name: string; image: string | null }[]; invited: number } }) {
