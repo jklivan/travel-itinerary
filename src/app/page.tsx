@@ -3,7 +3,6 @@ import { prisma } from '@/lib/prisma'
 import { notBlocked } from '@/lib/blocks'
 import { auth } from '@/auth'
 import { tripPhotoGallery } from '@/lib/eventPhotos'
-import StoryFeed from '@/components/StoryFeed'
 import ItineraryCard from '@/components/ItineraryCard'
 import Link from 'next/link'
 import { Suspense } from 'react'
@@ -112,7 +111,6 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
 
   return (
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
-      <Suspense fallback={null}><StoryFeed userId={userId} following={false} /></Suspense>
       <h1 className="sr-only">{feed === 'following' ? 'Trips from people you follow' : 'Trips for you'}</h1>
       {!searchQuery && <nav aria-label="Feed" className="tabs mb-4">
         <Link href="/" aria-current={feed === 'for-you' ? 'page' : undefined} className="tab">For You</Link>
