@@ -61,7 +61,8 @@ export default function TripPeople({ tripId, people, isOwner, viewerId, before, 
 
   const faces = people.length > 1 && <>
     <span className="flex -space-x-2" aria-hidden="true">{joined.slice(0, 6).map(person => <UserAvatar key={person.id} name={person.name} image={person.image} size={28} className="ring-2 ring-paper" />)}</span>
-    <span className="text-sm text-muted">{joined.length === 1 ? 'Just you so far' : `${joined.length} planning`}{waiting.length ? ` · ${waiting.length} invited` : ''}</span>
+    {/* Two short lines, so Send still fits on the row (Jen, 12/15). */}
+    <span className="text-left text-sm leading-tight text-muted"><span className="block">{joined.length === 1 ? 'Just you so far' : `${joined.length} planning`}</span>{waiting.length > 0 && <span className="block">{waiting.length} invited</span>}</span>
   </>
   const divider = <span aria-hidden="true" className="h-6 w-px bg-line" />
   return <div className="mt-3">

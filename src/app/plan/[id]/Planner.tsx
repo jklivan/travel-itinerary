@@ -52,6 +52,8 @@ import { X as XIcon } from 'lucide-react'
 import { PRIVATE_TAG } from '@/lib/privateTransport'
 import { getRecommendation } from '@/lib/placeRecommendation'
 import TripPeople from '@/components/TripPeople'
+import { TransportRoute, TransportTile } from '@/components/TransportSummary'
+import { transportInfo } from '@/lib/transportCard'
 import DeletedPlaces from '@/components/DeletedPlaces'
 import { copyForPosting, tripFingerprint } from '@/actions/tripMembers'
 import TripChat from '@/components/TripChat'
@@ -296,9 +298,9 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
     onDrop={event => { const files = importable(event.dataTransfer.files); if (!files.length) return; event.preventDefault(); setAdding(null); setSortingPhotos(false); setImportFiles({ files, key: Date.now() }); setImporting(true) }}>
     {/* The title with a pencil (the trip's name, dates and cover photo), who it's for and when, then one row: Private,
       who's planning it, Send (Jen's layout, 12/14). A posted trip opens as posted; Done editing goes back there. */}
+    {/* The pencil follows the title's last word, even when the title wraps (Jen, 12/15). */}
     <div className="flex items-start gap-2">
-      <h1 className="trip-title min-w-0 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}</h1>
-      <button type="button" aria-label="Edit trip details: name, dates, cover photo" aria-expanded={detailsOpen} aria-controls="trip-details" onClick={() => setDetailsOpen(open => !open)} className="mt-2 inline-flex size-9 shrink-0 items-center justify-center text-link"><Pencil size={18} /></button>
+      <h1 className="trip-title min-w-0 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}<button type="button" aria-label="Edit trip details: name, dates, cover photo" aria-expanded={detailsOpen} aria-controls="trip-details" onClick={() => setDetailsOpen(open => !open)} className="ml-1.5 inline-flex size-9 items-center justify-center align-middle text-link"><Pencil size={18} /></button></h1>
       {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto mt-3 shrink-0 text-sm font-semibold text-link underline underline-offset-2">Done editing</Link>}
     </div>
     {subtitle && <p className="mt-1 text-base text-muted">{subtitle}</p>}
@@ -584,6 +586,8 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
     finally { saving.current = false; setBusy(false) }
   }
   const Icon = category.Icon
+  // Flights and transfers: their kind, a shorter title and a flight's route, read from the name (lib/transportCard).
+  const transport = place.type === 'transport' ? transportInfo(place.name) : null
   async function remove() {
     const result = await removePlanPlace(place.id)
     if (result.error) return result.error
@@ -597,17 +601,21 @@ function PlaceRow({ tripStart, place, maxDay, destinationChoices, dayChips, dayR
       {/* Tapping the photo or text opens the place with its full notes and details. */}
       <div role="button" tabIndex={0} aria-label={`Open ${place.name}`} onClick={() => { if (!editing) openEditor() }} onKeyDown={event => { if (!editing && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openEditor() } }} className={`${styles.card} ${planningStyles.card} cursor-pointer`}>
       {/* Where it came from (Idea from …) sits under the photo, so the text beside it is shorter. */}
+      {/* A flight or transfer without photos: a small icon tile, not a big placeholder (Jen, #285). */}
+      {transport && !place.photos.length ? <TransportTile kind={transport.kind} /> : <>
       <div className={styles.thumbnail}>
         <PlacePhoto itemId={place.id} name={place.name} photos={place.photos} onAddress={setFoundAddress} thumbnailClass="block w-full" fallback={<div className={styles.keepsake} aria-hidden="true"><span>{category.eyebrow}</span><Icon size={28} strokeWidth={1} /><span>{place.name.split(/\s+/).map(word => word[0]).slice(0, 3).join('')}</span></div>} />
         {place.source && <IdeaFrom source={place.source} />}
       </div>
+      </>}
       <div className={styles.cardBody}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className={styles.eyebrow}>{category.eyebrow}</p>
+          <p className={styles.eyebrow}>{transport?.label ?? category.eyebrow}</p>
           {getRecommendation(place.tags) === 'option' && <span className="rounded-full border border-mist-line bg-mist px-2.5 py-1 text-label font-semibold uppercase tracking-wider text-link">Alternative</span>}
         </div>
-        <h3 className={styles.placeName}>{place.name}</h3>
-        {whenLabel(place) && <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-link"><Clock size={12} />{whenLabel(place)}</p>}
+        <h3 className={styles.placeName}>{transport?.title ?? place.name}</h3>
+        {transport?.from && <TransportRoute info={transport} time={place.time} endTime={place.endTime} />}
+        {!transport?.from && whenLabel(place) && <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-link"><Clock size={12} />{whenLabel(place)}</p>}
         {/* The place's own town once Google has it; until then, the destination it's filed under. */}
         <p className={planningStyles.location}>{place.address || foundAddress ? placeTown(place.address || foundAddress!) : place.destination}</p>
         {/* Tap the stars to rate it right here (not transport or a backup option; while Edit details is open,

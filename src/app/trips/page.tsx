@@ -106,16 +106,18 @@ export default async function MyTripsPage({ searchParams }: { searchParams: Prom
 function TripRow({ id, href, postHref, title, photo, detail, cta, own = true, people, newMessages = false, ready = false, big = false }: { postHref?: string; ready?: boolean; big?: boolean; newMessages?: boolean; id: string; href: string; title: string; photo: { saved: string | null; itemId: string | null; stock: string | null; focus?: string | null }; detail: string; cta: string; own?: boolean
   // Group trips: everyone planning it (the creator first) and how many are invited.
   people?: { joined: { name: string; image: string | null }[]; invited: number } }) {
-  const row = <Link href={href} draggable={false} className={`panel flex gap-4 p-3 shadow-card transition-colors hover:bg-chip ${big ? 'flex-col' : 'items-center'}`}>
+  // Smaller cards (Jen, #284): a photo with soft corners on the left as tall as the card, then the title, dates · places, who's
+  // planning, and Keep planning → at the bottom, level with the Post button.
+  const row = <Link href={href} draggable={false} className={`panel flex gap-3 p-3 shadow-card transition-colors hover:bg-chip ${big ? 'flex-col' : 'items-stretch'}`}>
     {big ? <span className="relative block aspect-[16/10] overflow-hidden rounded-xl bg-mist"><TripCover {...photo} width={1080} /></span>
-      : <span className="photo-polaroid w-24 shrink-0"><span className="photo-polaroid-image"><TripCover {...photo} /></span></span>}
-    <span className={`min-w-0 flex-1 ${big ? 'px-1 pb-1' : ''}`}><span className={`block break-words font-[family-name:var(--font-playfair)] leading-tight text-ink ${big ? 'text-title' : 'text-lg'}`}>{title}</span><span className="mt-1.5 block text-sm text-muted">{detail}</span>{people && <span className="mt-1.5 flex items-center gap-1.5"><span className="flex -space-x-1.5">{people.joined.slice(0, 4).map((person, index) => <UserAvatar key={index} name={person.name} image={person.image} size={20} className="ring-2 ring-card" />)}</span><span className="text-xs text-muted">{people.joined.length} planning{people.invited ? ` · ${people.invited} invited` : ''}</span></span>}{newMessages && <span className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-link"><span aria-hidden="true" className="size-2 rounded-full bg-danger" />New messages</span>}<span className="mt-1 block text-sm text-link">{cta}</span></span>
-    {/* Room for the Post button, which sits over the card's corner (a link can't hold another link). */}
-    {postHref && !big && <span aria-hidden="true" className="w-16 shrink-0" />}
+      : <span className="relative block min-h-32 w-[38%] max-w-40 shrink-0 overflow-hidden rounded-xl bg-mist"><TripCover {...photo} width={640} /></span>}
+    <span className={`flex min-w-0 flex-1 flex-col ${big ? 'px-1 pb-1' : ''}`}><span className={`block break-words font-[family-name:var(--font-playfair)] leading-tight text-ink ${big ? 'text-title' : 'text-lg'}`}>{title}</span><span className="mt-1.5 block text-sm text-muted">{detail}</span>{people && <span className="mt-1.5 flex items-center gap-1.5"><span className="flex -space-x-1.5">{people.joined.slice(0, 4).map((person, index) => <UserAvatar key={index} name={person.name} image={person.image} size={20} className="ring-2 ring-card" />)}</span><span className="text-xs text-muted">{people.joined.length} planning{people.invited ? ` · ${people.invited} invited` : ''}</span></span>}{newMessages && <span className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-link"><span aria-hidden="true" className="size-2 rounded-full bg-danger" />New messages</span>}
+      {/* Room on the right of the bottom line for the Post button, which sits over the card (a link can't hold another link). */}
+      <span className={`mt-auto block pt-2 text-sm text-link ${postHref ? 'min-h-9 pr-20 leading-9' : ''}`}>{cta}</span></span>
   </Link>
   // Not posted yet: a Post button on the card (opens the post step). A past trip with ratings and photos is ready to
   // post, so its button pulses.
-  const card = postHref ? <div className="relative">{row}<Link href={postHref} className={`btn btn-primary btn-sm absolute right-3 ${big ? 'bottom-4' : 'top-1/2 -translate-y-1/2'} ${ready ? 'motion-safe:animate-pulse' : ''}`}>Post</Link></div> : row
+  const card = postHref ? <div className="relative">{row}<Link href={postHref} className={`btn btn-primary btn-sm absolute right-3 ${big ? 'bottom-4' : 'bottom-3'} ${ready ? 'motion-safe:animate-pulse' : ''}`}>Post</Link></div> : row
   // Only the creator can delete a trip; someone who joined leaves it from inside the plan.
   return own ? <SwipeToDeleteTrip id={id} title={title}>{card}</SwipeToDeleteTrip> : card
 }

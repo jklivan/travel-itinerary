@@ -30,6 +30,8 @@ import Stamp from '@/components/ui/Stamp'
 import ItineraryMap from '@/components/ItineraryMap'
 import type { ItemPin } from '@/components/ItineraryMapInner'
 import styles from './places.module.css'
+import { TransportRoute, TransportTile } from '@/components/TransportSummary'
+import { transportInfo } from '@/lib/transportCard'
 import PlaceDetailsCard from '@/components/PlaceDetailsCard'
 import PublishPreviewBar from '@/components/PublishPreviewBar'
 import GooglePlaceThumb from '@/components/GooglePlaceThumb'
@@ -465,6 +467,8 @@ export default async function ItineraryPage({
       ? item.mealType.split(',').map(meal => meal.trim()).filter(Boolean).join(' · ')
       : eyebrow
     const price = item.priceLevel == null ? null : Math.max(0, Math.min(type === 'hotel' ? 5 : 4, item.priceLevel))
+    // Flights and transfers: their kind, a shorter title and a flight's route, read from the name (lib/transportCard).
+    const transport = type === 'transport' ? transportInfo(item.name) : null
 
     return (
       <div key={item.id} id={`place-${item.id}`} className="scroll-mt-24">
@@ -472,7 +476,8 @@ export default async function ItineraryPage({
         {recommendation === 'must' && <Stamp small label={type === 'hotel' ? 'Must stay!' : 'Must do!'} color={STAMP_COLORS[5]} className={`${styles.mustDoStamp} ${styles.verdictStamp}`} />}
         {recommendation === 'avoid' && <span className={`${styles.mustDoStamp} ${styles.textStamp} ${styles.avoidStamp}`}><Ban size={22} aria-hidden="true" /><span>Avoid</span></span>}
         {recommendation === 'option' && <span className={`${styles.mustDoStamp} ${styles.textStamp}`}><span>Alternative</span></span>}
-        {tilePhoto ? (
+        {/* A flight or transfer without a photo: a small icon tile, not a big placeholder (Jen, #285). */}
+        {transport && !tilePhoto ? <TransportTile kind={transport.kind} /> : tilePhoto ? (
           <div className={`${styles.thumbnail} photo-polaroid`}>
             <span className="photo-polaroid-image"><Image src={tilePhoto} alt="" fill sizes="132px" className="object-cover" /></span>
           </div>
@@ -489,10 +494,11 @@ export default async function ItineraryPage({
           </div>
         )}
         <div className={styles.cardBody}>
-          <p className={styles.eyebrow}>{label}</p>
-          <h4 className={styles.placeName}>{item.name}</h4>
+          <p className={styles.eyebrow}>{transport?.label ?? label}</p>
+          <h4 className={styles.placeName}>{transport?.title ?? item.name}</h4>
+          {transport?.from && <TransportRoute info={transport} time={(item as { time?: string | null }).time} endTime={(item as { endTime?: string | null }).endTime} />}
           {/* The booking's time for everyone; its date only on your own trip (like the trip's dates). */}
-          {placeWhen(item) && <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-link"><Clock size={12} />{placeWhen(item)}</p>}
+          {!transport?.from && placeWhen(item) && <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-link"><Clock size={12} />{placeWhen(item)}</p>}
           {type === 'hotel' && hotelStays.get(item.id) && <p className="mt-0.5 text-xs font-semibold uppercase tracking-caps text-link">{hotelStays.get(item.id)}</p>}
           {(!!item.rating || (!compact && price !== null && price > 0)) && (
             <div className={styles.meta}>
