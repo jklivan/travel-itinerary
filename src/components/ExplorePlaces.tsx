@@ -29,7 +29,7 @@ export default function ExplorePlaces({ places, searched, kind, sort, href, sign
   const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
     {/* All, Hotels, Restaurants, Activities: each icon in its own colour, the chosen one underlined (Jen, 12/15). */}
-    <nav aria-label="Kinds of places" className="mb-5 grid grid-cols-4 border-b border-line pb-2">
+    <nav aria-label="Kinds of places" className="mb-5 grid grid-cols-4">
       {([['all', 'All', LayoutGrid, null], ...(Object.keys(KINDS) as ExplorePlaceType[]).map(type => [type, KINDS[type].chip, KINDS[type].Icon, type] as const)] as const).map(([key, label, Icon, type]) =>
         <Link key={key} href={href({ kind: type, sort: null })} aria-current={kind === type ? 'true' : undefined} className={`${styles[key]} flex flex-col items-center gap-1 py-1 text-xs text-ink-soft`}>
           <span className={styles.kindIcon}><Icon size={18} strokeWidth={1.75} /></span>

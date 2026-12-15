@@ -20,7 +20,7 @@ const SLIDES: { title: string; text: string; image?: string; video?: string; tip
   { title: 'Text Postcard.', text: 'Plan by text too: ask for ideas, add a reservation or change your trip, right from Messages.', image: '/brand/intro/text-1.jpg' },
   { title: 'Create and share your own trips.', text: 'Add the places you went (hotels, restaurants and activities), then post it to share with friends.', image: '/brand/intro/create-4.jpg' },
   { title: 'Discover real travel inspiration.', text: 'Browse the Feed to see where friends have been, get ideas, and explore places worth adding to your list.', image: '/brand/intro/feed-3.jpg' },
-  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster-4.jpg', video: '/brand/intro/trip-4.mp4' },
+  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster-5.jpg', video: '/brand/intro/trip-5.mp4' },
   { title: 'Explore ideas for your next trip.', text: 'Search destinations, browse trip types, and find inspiration for your next adventure.', image: '/brand/intro/explore-3.jpg' },
   // Last: ways to bring trips in, each opening its page (and Continue there comes back to signing up).
   { title: 'Tips for new users.', text: 'Quick ways to get the most out of Postcard.', tips: true },
