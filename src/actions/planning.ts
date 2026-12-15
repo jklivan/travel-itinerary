@@ -246,15 +246,17 @@ export async function setPlanDaysIfMissing(id: string, days: number): Promise<Re
   return setPlanDays(id, days)
 }
 
-// Removes one day from a day-by-day trip: its places become unscheduled and later days move up one.
+// Removes one day from a day-by-day trip: its places become unscheduled and later days move up one. A trip with dates
+// ends a day earlier too (its days are counted from its dates, so the day stayed when only the length changed).
 export async function deletePlanDay(id: string, day: number): Promise<Result> {
   const userId = actingUserId() ?? (await auth())?.user?.id
   if (!userId) return { error: 'Please sign in.' }
   if (!Number.isInteger(day) || day < 1 || day > 365) return { error: 'Choose a day to delete.' }
   try {
-    const trip = await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { durationDays: true, tags: true, destinations: { select: { items: { select: { id: true, type: true, dayIndex: true } } } } } })
+    const trip = await prisma.itinerary.findFirst({ where: { id, ...canEdit(userId) }, select: { durationDays: true, tags: true, datesFlexible: true, startDate: true, endDate: true, destinations: { select: { items: { select: { id: true, type: true, dayIndex: true } } } } } })
     if (!trip) return { error: unavailable }
-    if (!trip.durationDays || trip.durationDays <= 1 || day > trip.durationDays) return { error: 'A trip needs at least one day.' }
+    const length = trip.datesFlexible ? trip.durationDays ?? 0 : Math.max(trip.durationDays ?? 0, Math.round((trip.endDate.getTime() - trip.startDate.getTime()) / 86_400_000) + 1)
+    if (length <= 1 || day > length) return { error: 'A trip needs at least one day.' }
     const updates: { id: string; dayIndex: number | null }[] = []
     for (const destination of trip.destinations) {
       // Older trips count days from 0; the planner shows them from 1. Save the new days from 1.
@@ -266,11 +268,12 @@ export async function deletePlanDay(id: string, day: number): Promise<Result> {
         if (next !== item.dayIndex) updates.push({ id: item.id, dayIndex: next })
       }
     }
-    const days = trip.durationDays - 1
+    const days = length - 1
     const tags = days === 1 ? [...new Set([...trip.tags, 'day-trip'])] : trip.tags.filter(tag => tag !== 'day-trip')
     await prisma.$transaction([
       ...updates.map(update => prisma.destItem.update({ where: { id: update.id }, data: { dayIndex: update.dayIndex } })),
-      prisma.itinerary.updateMany({ where: { id, ...canEdit(userId) }, data: { durationDays: days, postType: days === 1 ? 'day-trip' : 'itinerary', tags } }),
+      prisma.itinerary.updateMany({ where: { id, ...canEdit(userId) }, data: { durationDays: days, postType: days === 1 ? 'day-trip' : 'itinerary', tags,
+        ...(trip.datesFlexible ? {} : { endDate: new Date(trip.startDate.getTime() + (days - 1) * 86_400_000) }) } }),
     ])
     refresh(id, userId)
     return { success: true }

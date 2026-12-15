@@ -284,14 +284,14 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
       }
       // The answer streams in as lines of JSON: the reply as it's written, then the place cards when it's done.
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer = '', finished = false, cards = 0, approved: Turn[] | null = null
+      let buffer = '', finished = false, cards = 0, approved: Turn[] | null = null, changedTrip = false
       while (!finished) {
         const { value, done } = await reader.read()
         if (done) break
         buffer += value
         const lines = buffer.split('\n'); buffer = lines.pop() ?? ''
         for (const line of lines.filter(Boolean)) {
-          const event = JSON.parse(line) as { type: string; text?: string; error?: string; chatId?: string; reply?: string; recommendations?: Recommendation[]; ask?: Ask; sensitive?: string[]; card?: Recommendation; tripDates?: { start: string; end: string }; tripDays?: number; addToTrip?: boolean; rentals?: RentalSearch }
+          const event = JSON.parse(line) as { type: string; text?: string; error?: string; chatId?: string; reply?: string; recommendations?: Recommendation[]; ask?: Ask; sensitive?: string[]; card?: Recommendation; tripDates?: { start: string; end: string }; tripDays?: number; addToTrip?: boolean; rentals?: RentalSearch; changed?: { text: string; url: string }[] }
           // The address stays as it is: saving places refreshes this page from the server, and a different address
           // would rebuild it from scratch (losing your place in the chat and what you've picked).
           if (event.type === 'start') chatId.current = event.chatId ?? chatId.current
@@ -310,6 +310,8 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
             setTurns(current => [...current, reply])
             // "Looks good": the latest plan's places go into the trip (no tapping each one).
             if (event.addToTrip) approved = [...before, ...pending, reply]
+            // The chat changed the trip with its tools (a day or place removed…): show the trip as it is now.
+            if (event.changed?.length) changedTrip = true
             cards = event.recommendations?.length ?? 0
             finished = true
           }
@@ -318,6 +320,7 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
       if (!finished) throw new Error('The answer was cut off. Please try again.')
       if (cards) void describeCards(chatId.current)
       if (approved) { const plan = latestPlan(approved); if (plan.length) void addSelected(plan, approved) }
+      if (changedTrip && tripId.current) { const fresh = await plannerTrip(tripId.current).catch(() => null); if (fresh) setTrip(fresh); if (embedded) router.refresh() }
     } catch (caught) {
       // The connection dropped (say, switching to another app): the answer is still being saved, so wait for it.
       if (!(caught instanceof AnswerError) && chatId.current) {

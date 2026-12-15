@@ -3,7 +3,7 @@ import { canEdit } from '@/lib/tripAccess'
 import { actAs } from '@/lib/actingUser'
 import { eventPhotos } from '@/lib/eventPhotos'
 import { waitingTextPhotos, markTextPhotosUsed } from '@/lib/textPhotos'
-import { removePlanPlace, savePlanDetails, applyDayPlan, sharePlan, deletedPlaces, restoreDeletedPlace } from '@/actions/planning'
+import { removePlanPlace, savePlanDetails, applyDayPlan, sharePlan, deletedPlaces, restoreDeletedPlace, deletePlanDay } from '@/actions/planning'
 import { updatePlace } from '@/actions/placeQuickEdit'
 import { addToPhotoPile } from '@/actions/tripPhotoPile'
 import { friendsToInvite, inviteFriend, inviteLink } from '@/actions/tripMembers'
@@ -37,6 +37,41 @@ export const removePlace: PlannerTool = {
     const result = await actAs(userId, () => removePlanPlace(item.id))
     if (result.error) return fail(result.error)
     return ok({ done: `In ${describeTrip(trip, userId)}: removed ${item.name} (was ${was}). It can be brought back (restore_place, or Deleted on the trip page).`, url: tripUrl(trip, origin) })
+  },
+}
+
+// "We don't want the fourth day": the day goes (the trip is a day shorter; a dated trip ends a day earlier) and later
+// days move up. The places planned on it go too (they can be brought back), or with keep_places they wait in Unscheduled.
+// Hotels are never removed with a day.
+export const removeDay: PlannerTool = {
+  name: 'remove_day',
+  description: 'Removes one day from their trip: "drop day 4", "we don\'t want the last day", "cut Thursday". The trip gets a day shorter (a trip with dates ends a day earlier) and later days move up. The places planned that day are removed too, unless keep_places is true (then they wait unscheduled). Read the trip with trip_places first to know which day is which.',
+  writes: true,
+  inputSchema: { type: 'object', additionalProperties: false, required: ['trip', 'day'], properties: {
+    trip: { type: 'string', description: 'The trip\'s id, or words from its name or destination.' },
+    day: { type: 'integer', minimum: 1, maximum: 365, description: 'The day number to remove (day 1 is the first day).' },
+    keep_places: { type: 'boolean', description: 'True to keep that day\'s places, unscheduled, instead of removing them.' },
+  } },
+  async run(input, { userId, origin, dryRun }) {
+    const found = await findTrip(userId, input.trip)
+    if ('error' in found) return fail(found.error)
+    const trip = found.trip
+    const day = int(input.day, 1, 365)
+    if (!day) return fail('day must be a whole number from 1.')
+    const keep = input.keep_places === true
+    // That day's places (older trips count days from 0, like deletePlanDay), hotels aside.
+    const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id }, dayIndex: { not: null } }, select: { id: true, name: true, type: true, dayIndex: true, destinationId: true } })
+    const fromZero = new Set(items.filter(item => item.type !== 'hotel' && item.dayIndex === 0).map(item => item.destinationId))
+    const onDay = items.filter(item => item.type !== 'hotel' && item.dayIndex! + (fromZero.has(item.destinationId) ? 1 : 0) === day)
+    const places = onDay.length ? ` and ${keep ? 'move' : 'remove'} its ${onDay.length === 1 ? 'place' : `${onDay.length} places`} (${onDay.map(item => item.name).join(', ')})${keep ? ' to Unscheduled' : ''}` : ''
+    if (dryRun) return ok({ proposed: `In ${describeTrip(trip, userId)}: remove ${dayLabel(trip, day)}${places}. Later days move up one.` })
+    if (!keep) for (const item of onDay) {
+      const removed = await actAs(userId, () => removePlanPlace(item.id))
+      if (removed.error) return fail(removed.error)
+    }
+    const result = await actAs(userId, () => deletePlanDay(trip.id, day))
+    if (result.error) return fail(result.error)
+    return ok({ done: `In ${describeTrip(trip, userId)}: removed ${dayLabel(trip, day)}${onDay.length ? `${keep ? ' (its places are unscheduled)' : `, with ${onDay.map(item => item.name).join(', ')} (they can be brought back with restore_place)`}` : ''}. Later days moved up one.`, url: tripUrl(trip, origin) })
   },
 }
 
