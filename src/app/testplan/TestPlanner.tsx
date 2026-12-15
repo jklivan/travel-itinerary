@@ -135,7 +135,7 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
   // also says how tall the keyboard is, and the box keeps clear of it either way.
   const form = useRef<HTMLFormElement>(null)
   const [pinnedTop, setPinnedTop] = useState<number | null>(null)
-  // The start page has no message box; it's set up when the chat appears.
+  // The start page and the chat each have their own message box, so it's set up again when the chat appears.
   const onLanding = !!landing && !trip && !turns.length
   useEffect(() => {
     const box = composer.current
@@ -189,6 +189,9 @@ export default function TestPlanner({ embedded = false, texting = null, usualTra
       box.removeEventListener('focus', focus); box.removeEventListener('blur', blur); box.removeEventListener('input', measure)
       viewport.removeEventListener('resize', measure); viewport.removeEventListener('scroll', measure); window.removeEventListener('resize', measure)
       for (const listener of listeners) void listener.then(handle => handle.remove()).catch(() => {})
+      // The box being typed in can go without a blur (sending from the start page swaps it for the chat's): unpin, or
+      // the chat's box stayed fixed mid-screen where the keyboard had been.
+      setPinnedTop(null)
     }
   }, [onLanding, embedded])
   // The message box grows with what's typed (up to its max height), then scrolls.
