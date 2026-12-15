@@ -285,6 +285,9 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
     } catch { setPublishMessage('Could not save these details. Please try again.') }
     finally { setPublishing(false) }
   }
+  // The title's last word and the pencil wrap together, so the pencil never sits alone on a line (Jen, 12/15).
+  const titleEnd = trip.title.trim().split(/\s+/).pop() ?? ''
+  const titleStart = trip.title.trim().slice(0, trip.title.trim().length - titleEnd.length)
   // Under the title: who it's for (as set in the pencil's details) and the month it starts, as in "Family trip · December 2026".
   const who = audienceLabel(trip.audience)
   const subtitle = [who && `${who} trip`, trip.start && new Date(`${trip.start}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })].filter(Boolean).join(' · ')
@@ -300,7 +303,7 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
       who's planning it, Send (Jen's layout, 12/14). A posted trip opens as posted; Done editing goes back there. */}
     {/* The pencil follows the title's last word, even when the title wraps (Jen, 12/15). */}
     <div className="flex items-start gap-2">
-      <h1 className="trip-title min-w-0 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{trip.title}<button type="button" aria-label="Edit trip details: name, dates, cover photo" aria-expanded={detailsOpen} aria-controls="trip-details" onClick={() => setDetailsOpen(open => !open)} className="ml-1.5 inline-flex size-9 items-center justify-center align-middle text-link"><Pencil size={18} /></button></h1>
+      <h1 className="trip-title min-w-0 break-words font-[family-name:var(--font-playfair)] text-display sm:text-display-lg">{titleStart}<span className="whitespace-nowrap">{titleEnd}<button type="button" aria-label="Edit trip details: name, dates, cover photo" aria-expanded={detailsOpen} aria-controls="trip-details" onClick={() => setDetailsOpen(open => !open)} className="ml-1.5 inline-flex size-9 items-center justify-center align-middle text-link"><Pencil size={18} /></button></span></h1>
       {trip.visibility !== 'draft' && <Link href={`/itinerary/${trip.id}`} className="ml-auto mt-3 shrink-0 text-sm font-semibold text-link underline underline-offset-2">Done editing</Link>}
     </div>
     {subtitle && <p className="mt-1 text-base text-muted">{subtitle}</p>}

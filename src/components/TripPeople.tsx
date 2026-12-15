@@ -13,7 +13,7 @@ type Person = { id: string; name: string; image: string | null; status: string }
 // Who's planning a trip together (#116), under its title, in one row with dividers: before (the planner's Private), the
 // faces and how many are planning, then beside at the end (the planner's Send). The creator taps the faces (or Plan
 // together, on their own) for friends to invite, a link to share, and the people already on it, to remove; everyone
-// else has Leave trip.
+// else opens who's on it, with Leave trip.
 export default function TripPeople({ tripId, people, isOwner, viewerId, before, beside }: { tripId: string; people: Person[]; isOwner: boolean; viewerId: string; before?: ReactNode; beside?: ReactNode }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -72,14 +72,23 @@ export default function TripPeople({ tripId, people, isOwner, viewerId, before, 
         ? people.length > 1
           ? <button type="button" onClick={() => void show()} aria-expanded={open} aria-label={`People: ${joined.map(person => person.name).join(', ')}${waiting.length ? `, ${waiting.length} invited` : ''}`} className="inline-flex min-h-11 items-center gap-2">{faces}</button>
           : <button type="button" onClick={() => void show()} aria-expanded={open} className="chip"><UserPlus size={14} />Plan together</button>
-        : <>{faces && <span className="inline-flex items-center gap-2" aria-label={`Planning together: ${joined.map(person => person.name).join(', ')}`}>{faces}</span>}<button type="button" onClick={() => setLeaving(true)} className="chip">Leave trip</button></>}
+        // Someone who joined: the faces open who's on it, with Leave trip there (it pushed Send onto its own line: Josh, 12/15).
+        : <button type="button" onClick={() => setOpen(value => !value)} aria-expanded={open} aria-label={`Planning together: ${joined.map(person => person.name).join(', ')}`} className="inline-flex min-h-11 items-center gap-2">{faces || <span className="text-sm text-link">People</span>}</button>}
       {beside && <span className="ml-auto flex items-center gap-3">{divider}{beside}</span>}
     </div>
     {leaving && <div className="panel-inset mt-2 space-y-2 p-3 text-sm">
       <p>Leave this trip? It comes off your plans; the others keep planning it.</p>
       <div className="flex gap-2"><button type="button" disabled={!!busy} onClick={() => void remove(viewerId)} className="btn btn-danger btn-sm">Leave trip</button><button type="button" onClick={() => setLeaving(false)} className="btn btn-outline btn-sm">Stay</button></div>
     </div>}
-    {open && <section aria-label="Plan together" className="panel mt-2 space-y-3 p-4">
+    {open && !isOwner && <section aria-label="On this trip" className="panel mt-2 space-y-3 p-4">
+      <p className="field-label">On this trip</p>
+      {people.map(person => <div key={person.id} className="flex items-center gap-2 text-sm">
+        <UserAvatar name={person.name} image={person.image} size={28} />
+        <span className="min-w-0 flex-1 truncate">{person.name}{person.status === 'creator' ? ' · started it' : person.status === 'invited' ? ' · invited' : person.id === viewerId ? ' · you' : ''}</span>
+      </div>)}
+      {!leaving && <button type="button" onClick={() => setLeaving(true)} className="btn btn-outline btn-sm">Leave trip</button>}
+    </section>}
+    {open && isOwner && <section aria-label="Plan together" className="panel mt-2 space-y-3 p-4">
       <div>
         <h3 className="type-label text-ink">Plan this trip together</h3>
         <p className="mt-1 text-xs text-muted">Friends you invite can add and change places. Everyone’s stars, notes and photos stay their own.</p>
