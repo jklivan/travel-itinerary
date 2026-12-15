@@ -10,14 +10,15 @@ import { startNavTour } from '@/lib/navTour'
 import styles from './intro.module.css'
 
 // Each slide: a heading, a line about it, and a real screenshot of that page (public/brand/intro, taken at phone size
-// from the live app, so the fonts match the app exactly). The trip slide plays a short screen recording instead:
+// from the app as it is now: the four-tab bottom bar, Jen's Plan page and trip page, 12/15; the example trip's people
+// renamed), so the fonts match the app exactly. The trip slide plays a short screen recording instead:
 // opening a friend's trip, scrolling its places, then its day-by-day itinerary.
 const SLIDES: { title: string; text: string; image?: string; video?: string; tips?: boolean }[] = [
-  { title: 'Discover real travel inspiration.', text: 'Browse the Feed to see where friends have been, get ideas, and explore places worth adding to your list.', image: '/brand/intro/feed.jpg' },
-  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster.jpg', video: '/brand/intro/trip.mp4' },
-  { title: 'Explore ideas for your next trip.', text: 'Search destinations, browse trip types, and find inspiration for your next adventure.', image: '/brand/intro/explore.jpg' },
-  { title: 'Plan with Postcard.', text: 'Get personalized ideas, build an itinerary, and organize your plans with the help of Postcard.', image: '/brand/intro/plan-2.jpg' },
-  { title: 'Create and share your own trips.', text: 'Add the places you went (hotels, restaurants and activities), then post it to share with friends.', image: '/brand/intro/post-2.jpg' },
+  { title: 'Discover real travel inspiration.', text: 'Browse the Feed to see where friends have been, get ideas, and explore places worth adding to your list.', image: '/brand/intro/feed-3.jpg' },
+  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster-3.jpg', video: '/brand/intro/trip-3.mp4' },
+  { title: 'Explore ideas for your next trip.', text: 'Search destinations, browse trip types, and find inspiration for your next adventure.', image: '/brand/intro/explore-3.jpg' },
+  { title: 'Plan with Postcard.', text: 'Get personalized ideas, build an itinerary, and organize your plans with the help of Postcard.', image: '/brand/intro/plan-3.jpg' },
+  { title: 'Create and share your own trips.', text: 'Add the places you went (hotels, restaurants and activities), then post it to share with friends.', image: '/brand/intro/create-3.jpg' },
   // Last: ways to bring trips in, each opening its page (and Continue there comes back to signing up).
   { title: 'Tips for new users.', text: 'Quick ways to get the most out of Postcard.', tips: true },
 ]
@@ -33,7 +34,7 @@ export default function IntroSlides({ next, here }: { next: string; here: string
   const [index, setIndex] = useState(0)
   const last = index === SLIDES.length - 1
   const go = (to: number) => track.current?.scrollTo({ left: to * track.current.clientWidth, behavior: 'smooth' })
-  // New here: once the intro's done, the bottom bar shows where to start (Feed, then Plan, then Post).
+  // New here: once the intro's done, the bottom bar shows where to start (Feed, then Plan).
   useEffect(() => { startNavTour() }, [])
   // Coming back (Back from a tip's page, say) opens the slide you left, not the first one.
   useEffect(() => {
