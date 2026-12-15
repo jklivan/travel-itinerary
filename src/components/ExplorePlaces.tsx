@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
-import { Camera, ChevronRight, Hotel, MapPin, UserRound, Utensils } from 'lucide-react'
+import { Camera, ChevronRight, Hotel, LayoutGrid, MapPin, UserRound, Utensils } from 'lucide-react'
 import RatingStars from '@/components/RatingStars'
 import Stamp from '@/components/ui/Stamp'
 import GooglePlaceThumb from '@/components/GooglePlaceThumb'
@@ -28,10 +28,14 @@ export default function ExplorePlaces({ places, searched, kind, sort, href, sign
   const showArea: AreaShown = !terms.length ? 'town-country' : places.every(inSearchedTown) ? 'none' : 'town'
   const card = (place: ExplorePlace) => <PlaceCard key={place.key} place={place} showArea={showArea} signedIn={signedIn} back={href({})} />
   return <>
-    <div className="mb-5 flex flex-wrap gap-2">
-      <Link href={href({ kind: null, sort: null })} aria-current={!kind ? 'true' : undefined} className="chip">All</Link>
-      {(Object.keys(KINDS) as ExplorePlaceType[]).map(type => <Link key={type} href={href({ kind: type, sort: null })} aria-current={kind === type ? 'true' : undefined} className="chip">{KINDS[type].chip}</Link>)}
-    </div>
+    {/* All, Hotels, Restaurants, Activities: each icon in its own colour, the chosen one underlined (Jen, 12/15). */}
+    <nav aria-label="Kinds of places" className="mb-5 grid grid-cols-4 border-b border-line pb-2">
+      {([['all', 'All', LayoutGrid, null], ...(Object.keys(KINDS) as ExplorePlaceType[]).map(type => [type, KINDS[type].chip, KINDS[type].Icon, type] as const)] as const).map(([key, label, Icon, type]) =>
+        <Link key={key} href={href({ kind: type, sort: null })} aria-current={kind === type ? 'true' : undefined} className={`${styles[key]} flex flex-col items-center gap-1 py-1 text-xs text-ink-soft`}>
+          <span className={styles.kindIcon}><Icon size={18} strokeWidth={1.75} /></span>
+          <span className={`border-b-2 pb-0.5 ${kind === type ? 'border-ink font-semibold text-ink' : 'border-transparent'}`}>{label}</span>
+        </Link>)}
+    </nav>
     {kind ? <>
       <ExploreSortSelect value={sort} />
       {places.length ? <div className="space-y-3">{sortPlaces(places.filter(place => place.type === kind), sort).slice(0, MAX_LIST).map(card)}</div>

@@ -14,6 +14,23 @@
   --place-tint: var(--color-chip);
 }
 
+/* Explore's All (beside Hotels, Restaurants, Activities): ink on the plain chip colour. */
+.all {
+  --place-accent: var(--color-ink);
+  --place-tint: var(--color-chip);
+}
+
+/* Explore's kinds: each one's icon in a circle of its own colour (Jen, 12/15: the coloured version). */
+.kindIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--place-accent);
+  background: var(--place-tint);
+}
+
 .placeGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
