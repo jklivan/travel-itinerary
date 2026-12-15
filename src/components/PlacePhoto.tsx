@@ -50,6 +50,6 @@ export default function PlacePhoto({ itemId, name, photos = [], thumbnailClass, 
         <img src={sizedPhoto(displayPhoto.url, 640)} alt={name} className="absolute inset-0 h-full w-full object-cover" onError={() => setFailed(true)} />
       </> : fallback}
     </span>
-    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} onClick={event => event.stopPropagation()} className="photo-polaroid-credit relative z-[2]">{displayPhoto.town ? `${displayPhoto.town} · ` : 'Photo: '}<span translate="no">Google Maps</span></a>}
+    {displayPhoto && !failed && displayPhoto.mapsUrl && <a href={displayPhoto.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} on Google Maps`} onClick={event => event.stopPropagation()} className="photo-polaroid-credit relative z-[2]">Photo: <span translate="no">Google Maps</span></a>}
   </div>
 }
