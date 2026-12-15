@@ -135,7 +135,7 @@
   box-shadow: 0 4px 14px #403b2919;
 }
 
-/* Place photo: a .photo-polaroid (globals.css) sized for the card. */
+/* Place photo: a .photo-polaroid (globals.css, rounded corners) sized for the card. */
 .thumbnail {
   flex-shrink: 0;
   width: 36%;
@@ -169,7 +169,6 @@
   justify-content: space-around;
   border: 1px solid currentColor;
   color: var(--place-accent);
-  transform: rotate(-3deg);
 }
 
 .keepsake span {

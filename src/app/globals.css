@@ -134,9 +134,10 @@
   /* Form section labels (small spaced capitals), e.g. the new-plan form. */
   .field-label { font-size: .75rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--color-link); }
 
-  /* Photo polaroids (place photos, snapshots): thick cream-white frame, deeper at the bottom, soft shadow, slight tilt. */
-  .photo-polaroid { position: relative; display: flex; flex-direction: column; padding: 4px 4px 8px; background: var(--color-card); box-shadow: 0 6px 16px #3d33221f, 0 1px 3px #3d332214; transform: rotate(-1.5deg); }
-  .photo-polaroid-image { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.08; overflow: hidden; background: var(--color-mist); }
+  /* Real photos (place photos, snapshots, trip covers): soft rounded corners, no frame or tilt (Jen, #286: the polaroid
+     frames are gone so every photo matches My Trips and the Feed). The class names are kept from the polaroid days. */
+  .photo-polaroid { position: relative; display: flex; flex-direction: column; }
+  .photo-polaroid-image { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.08; overflow: hidden; border-radius: .75rem; background: var(--color-mist); }
   .photo-polaroid-image > img { width: 100%; height: 100%; object-fit: cover; }
   .photo-polaroid-credit { display: block; margin-top: 4px; font-size: 9px; line-height: 1.2; color: var(--color-muted); }
 

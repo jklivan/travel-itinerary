@@ -84,7 +84,7 @@ export default function SavedFolderGrid({ folders, total, allPhotos }: { folders
     <Link href="/saved?folder=all" className="panel flex items-center gap-3 bg-transparent p-5">
       <span className="min-w-0 flex-1"><span className="type-title block normal-case tracking-normal">All saved</span><span className="mt-1 block text-sm text-muted">{total} {total === 1 ? 'trip' : 'trips'}</span></span>
       <span aria-hidden="true" className="flex shrink-0 items-center py-2 pr-1">
-        {allPhotos.length ? allPhotos.slice(0, 2).map((photo, index) => <Polaroid key={photo} photo={photo} Icon={Bookmark} className={`w-20 ${index ? '-ml-5 rotate-6 translate-y-2' : '-rotate-3'}`} />)
+        {allPhotos.length ? allPhotos.slice(0, 2).map((photo, index) => <Polaroid key={photo} photo={photo} Icon={Bookmark} className={`w-20 ${index ? '-ml-5 translate-y-2' : ''}`} />)
           : <Polaroid photo={null} Icon={Bookmark} className="w-20" />}
       </span>
       <ChevronRight size={18} className="shrink-0 text-link" />
