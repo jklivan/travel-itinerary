@@ -15,10 +15,10 @@ import styles from './intro.module.css'
 // opening a friend's trip, scrolling its places, then its day-by-day itinerary.
 const SLIDES: { title: string; text: string; image?: string; video?: string; tips?: boolean }[] = [
   { title: 'Discover real travel inspiration.', text: 'Browse the Feed to see where friends have been, get ideas, and explore places worth adding to your list.', image: '/brand/intro/feed-3.jpg' },
-  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster-3.jpg', video: '/brand/intro/trip-3.mp4' },
+  { title: 'Look inside any trip.', text: 'See every place they stayed, ate and explored, then follow their trip day by day.', image: '/brand/intro/trip-poster-4.jpg', video: '/brand/intro/trip-4.mp4' },
   { title: 'Explore ideas for your next trip.', text: 'Search destinations, browse trip types, and find inspiration for your next adventure.', image: '/brand/intro/explore-3.jpg' },
   { title: 'Plan with Postcard.', text: 'Get personalized ideas, build an itinerary, and organize your plans with the help of Postcard.', image: '/brand/intro/plan-3.jpg' },
-  { title: 'Create and share your own trips.', text: 'Add the places you went (hotels, restaurants and activities), then post it to share with friends.', image: '/brand/intro/create-3.jpg' },
+  { title: 'Create and share your own trips.', text: 'Add the places you went (hotels, restaurants and activities), then post it to share with friends.', image: '/brand/intro/create-4.jpg' },
   // Last: ways to bring trips in, each opening its page (and Continue there comes back to signing up).
   { title: 'Tips for new users.', text: 'Quick ways to get the most out of Postcard.', tips: true },
 ]
