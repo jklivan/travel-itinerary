@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import NewUserTips from '@/components/NewUserTips'
 import { startNavTour } from '@/lib/navTour'
+import { logAppsFlyerEvent } from '@/components/AppsFlyerSetup'
 import styles from './intro.module.css'
 
 // Plan first (then planning by text), then sharing your trips, then finding ideas (Josh, 12/15). Each slide: a heading, a line about it, and
@@ -39,6 +40,12 @@ export default function IntroSlides({ next, here }: { next: string; here: string
   const go = (to: number) => track.current?.scrollTo({ left: to * track.current.clientWidth, behavior: 'smooth' })
   // New here: once the intro's done, the bottom bar shows where to start (Feed, then Plan).
   useEffect(() => { startNavTour() }, [])
+  // A sign-up, for the ads that brought it (AppsFlyer, in the apps): once per phone, as the intro shows only to new accounts.
+  useEffect(() => {
+    let sent = false
+    try { sent = !!localStorage.getItem('postcard-af-signup'); localStorage.setItem('postcard-af-signup', '1') } catch { /* storage unavailable */ }
+    if (!sent) void logAppsFlyerEvent('af_complete_registration', { af_registration_method: 'postcard' })
+  }, [])
   // Coming back (Back from a tip's page, say) opens the slide you left, not the first one.
   useEffect(() => {
     let saved = 0

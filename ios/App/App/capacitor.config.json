@@ -24,6 +24,8 @@
 		"AppPlugin",
 		"KeyboardPlugin",
 		"PushNotificationsPlugin",
-		"SocialLoginPlugin"
+		"SocialLoginPlugin",
+		"AppsFlyerAttribution",
+		"AppsFlyerPlugin"
 	]
 }
