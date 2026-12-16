@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import CopyButton from '@/components/ui/CopyButton'
 import { Capacitor } from '@capacitor/core'
 import { appsFlyerKey } from '@/actions/appsFlyer'
 
@@ -28,6 +29,25 @@ export async function logAppsFlyerEvent(eventName: string, eventValues?: Record<
   if (!(await start())) return
   const { AppsFlyer } = await import('appsflyer-capacitor-plugin')
   await AppsFlyer.logEvent({ eventName, eventValues: eventValues ?? null }).catch(() => {})
+}
+
+// This phone's AppsFlyer ID (null on the website, before AppsFlyer is set up, or if it can't tell).
+export async function appsFlyerId() {
+  if (!(await start())) return null
+  const { AppsFlyer } = await import('appsflyer-capacitor-plugin')
+  return AppsFlyer.getAppsFlyerUID().catch(() => null)
+}
+
+// Settings, for the admin: this phone's AppsFlyer ID to copy, for AppsFlyer's "Register your test device".
+export function AppsFlyerTestId() {
+  const [id, setId] = useState<string | null>(null)
+  useEffect(() => { void appsFlyerId().then(setId) }, [])
+  if (!id) return null
+  return <section className="panel mt-3 p-4" aria-label="AppsFlyer test device">
+    <p className="field-label">AppsFlyer ID (this phone)</p>
+    <p className="mt-1 text-xs text-muted">For AppsFlyer → Register your test device. Only you see this.</p>
+    <div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all text-sm text-ink">{id}</code><CopyButton text={id} label="Copy AppsFlyer ID" /></div>
+  </section>
 }
 
 export default function AppsFlyerSetup() {

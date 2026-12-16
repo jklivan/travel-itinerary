@@ -15,6 +15,7 @@ import MemorySwitch from '@/components/MemorySwitch'
 import { ChevronRight, Mail, Sparkles } from 'lucide-react'
 import { inboxAddress } from '@/lib/inbox'
 import TextPostcard from '@/components/TextPostcard'
+import { AppsFlyerTestId } from '@/components/AppsFlyerSetup'
 import { POSTCARD_NUMBER, displayPhone, textingAllowed } from '@/lib/sendblue'
 
 export default async function SettingsPage() {
@@ -51,6 +52,7 @@ export default async function SettingsPage() {
           <span className="min-w-0 flex-1"><span className="block font-[family-name:var(--font-playfair)] text-title">Email trips to Postcard</span><span className="mt-0.5 block truncate text-sm text-muted">{me?.inboxToken ? inboxAddress(me.inboxToken) : 'Get your own address for confirmations'}</span></span><ChevronRight size={18} className="text-link" />
         </Link>
       </div>
+      {!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase() && <AppsFlyerTestId />}
       {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} admin={!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()} />}
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">
         <h2 id="learned-heading" className="type-label text-ink">What Postcard knows about you</h2>
