@@ -32,7 +32,9 @@ async function bookingOn(site: string, name: string) {
   if (/(^|\.)(instagram|facebook|tiktok|yelp|tripadvisor)\.com$/i.test(home.hostname)) return null
   const response = await fetch(home, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Postcard/1.0)', Accept: 'text/html' }, redirect: 'follow', signal: AbortSignal.timeout(5000) }).catch(() => null)
   if (!response?.ok || !/text\/html/i.test(response.headers.get('content-type') ?? '')) return null
-  const html = (await response.text().catch(() => '')).slice(0, 1_000_000).replace(/&amp;/g, '&').replace(/\\\//g, '/')
+  const html = (await response.text().catch(() => '')).slice(0, 1_000_000)
+    // Addresses as written in the page's code: escaped characters back to themselves, so "&quot;" or "#038;" doesn't end up in the link.
+    .replace(/&quot;|&#0?34;|&#x22;/gi, '"').replace(/&amp;|&#0?38;|&#x26;/gi, '&').replace(/#038;/g, '&').replace(/\\\//g, '/')
   const words = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(word => word.length > 2 && !['the', 'and', 'restaurant', 'bar'].includes(word))
   const found: { url: string; score: number }[] = []
   for (const [address] of html.matchAll(/https?:\/\/[^"'\s<>)\\]+/gi)) {
@@ -41,6 +43,9 @@ async function bookingOn(site: string, name: string) {
     if (!isBookingHost(url)) continue
     // A booking address left with an old date or party size ("?date=2021-08-31&seats=2") opens on that day: drop them.
     for (const stale of ['date', 'seats', 'party_size', 'covers', 'datetime', 'time']) url.searchParams.delete(stale)
+    // And the website's tracking tags.
+    for (const tag of [...url.searchParams.keys()]) if (/^(utm_|ot_|fbclid|gclid)/i.test(tag)) url.searchParams.delete(tag)
+    url.hash = ''
     const path = decodeURIComponent(url.pathname + url.search).toLowerCase()
     found.push({ url: url.toString().replace(/^http:/, 'https:'), score: words.filter(word => path.includes(word)).length })
   }
