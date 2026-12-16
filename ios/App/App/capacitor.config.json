@@ -22,6 +22,7 @@
 		"ContactsPlugin",
 		"InAppReviewPlugin",
 		"AppPlugin",
+		"DevicePlugin",
 		"KeyboardPlugin",
 		"PushNotificationsPlugin",
 		"SocialLoginPlugin",

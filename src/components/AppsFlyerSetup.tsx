@@ -38,15 +38,27 @@ export async function appsFlyerId() {
   return AppsFlyer.getAppsFlyerUID().catch(() => null)
 }
 
-// Settings, for the admin: this phone's AppsFlyer ID to copy, for AppsFlyer's "Register your test device".
+// Settings, for the admin: this phone's codes for AppsFlyer's "Register your test device", which takes the iPhone's
+// IDFV (the code iOS gives this app's maker; IDFA would need the tracking prompt, which Postcard doesn't show).
 export function AppsFlyerTestId() {
-  const [id, setId] = useState<string | null>(null)
-  useEffect(() => { void appsFlyerId().then(setId) }, [])
-  if (!id) return null
+  const [ids, setIds] = useState<{ idfv: string | null; appsFlyer: string | null } | null>(null)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return
+    void Promise.all([
+      Capacitor.isPluginAvailable('Device') ? import('@capacitor/device').then(({ Device }) => Device.getId()).then(id => id.identifier || null).catch(() => null) : Promise.resolve(null),
+      appsFlyerId(),
+    ]).then(([idfv, appsFlyer]) => { if (idfv || appsFlyer) setIds({ idfv, appsFlyer }) })
+  }, [])
+  if (!ids) return null
+  const row = (label: string, value: string) => <div className="mt-2">
+    <p className="text-xs font-semibold text-ink-soft">{label}</p>
+    <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all text-sm text-ink">{value}</code><CopyButton text={value} label={`Copy ${label}`} /></div>
+  </div>
   return <section className="panel mt-3 p-4" aria-label="AppsFlyer test device">
-    <p className="field-label">AppsFlyer ID (this phone)</p>
-    <p className="mt-1 text-xs text-muted">For AppsFlyer → Register your test device. Only you see this.</p>
-    <div className="mt-2 flex items-center gap-2"><code className="min-w-0 flex-1 break-all text-sm text-ink">{id}</code><CopyButton text={id} label="Copy AppsFlyer ID" /></div>
+    <p className="field-label">AppsFlyer test device (this phone)</p>
+    <p className="mt-1 text-xs text-muted">For AppsFlyer → Register your test device: choose IDFV and paste it. Only you see this.</p>
+    {ids.idfv && row(Capacitor.getPlatform() === 'ios' ? 'IDFV' : 'Android ID', ids.idfv)}
+    {ids.appsFlyer && row('AppsFlyer ID', ids.appsFlyer)}
   </section>
 }
 
