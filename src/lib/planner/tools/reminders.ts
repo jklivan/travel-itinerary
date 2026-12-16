@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { describeTime, zonedTime } from '@/lib/reminders'
+import { findBookingLink } from '@/lib/bookingLink'
 import { fail, isoDate, hhmm, ok, text, type PlannerTool } from '../types'
 
 // Reminders the traveler asks for ("text me when Horn & Cantle opens reservations"), sent by lib/reminders when due.
@@ -13,7 +14,9 @@ export const setReminder: PlannerTool = {
     time: { type: 'string', description: 'HH:MM (24-hour), in time_zone.' },
     time_zone: { type: 'string', description: 'IANA time zone, e.g. "America/Denver".' },
     message: { type: 'string', description: 'What the reminder says, complete on its own, e.g. "Horn & Cantle (Big Sky) opens dinner reservations for Sat, Mar 13 at 10:00 am Mountain time. Book on SevenRooms or call (406) 995-2782."' },
-    link: { type: 'string', description: 'Optional booking link (https).' },
+    link: { type: 'string', description: 'Optional booking link (https), only one you know is right. Leave it out and give place instead: Postcard finds the booking page.' },
+    place: { type: 'string', description: 'The restaurant, tour or venue it\'s about, when it\'s one ("Horn & Cantle"): its booking page (OpenTable, Resy, Tock, SevenRooms…) is found and sent with the reminder, so they can book in one tap.' },
+    place_city: { type: 'string', description: 'The town it\'s in ("Big Sky, MT"), with place.' },
   } },
   async run(input, { userId, tripId }) {
     const date = isoDate(input.date), time = hhmm(input.time), zone = text(input.time_zone, 60), message = text(input.message, 1000)
@@ -21,16 +24,20 @@ export const setReminder: PlannerTool = {
     if (!at) return fail('Give the date (YYYY-MM-DD), time (HH:MM) and an IANA time zone.')
     if (at.getTime() < Date.now() + 60_000) return fail('That time has already passed. Pick a later one, or tell them it\'s open now.')
     if (!message) return fail('Say what the reminder should say.')
-    const link = text(input.link, 500)
+    // The booking page (Josh, 12/16: reminders to book came without a link): the one given, else found from the place.
+    let link = /^https:\/\//.test(text(input.link, 500)) ? text(input.link, 500) : ''
+    const place = text(input.place, 160)
+    const found = !link && place ? await findBookingLink(place, text(input.place_city, 120)) : null
+    if (found) link = found.url
     const [pending, user] = await Promise.all([
       prisma.reminder.count({ where: { userId, sentAt: null } }),
       prisma.user.findUnique({ where: { id: userId }, select: { phone: true, _count: { select: { pushDevices: true } } } }),
     ])
     if (pending >= MAX_PENDING) return fail(`They already have ${pending} reminders waiting. Ask them to cancel some first.`)
     const localTime = describeTime(at, zone)
-    const reminder = await prisma.reminder.create({ data: { userId, tripId: tripId ?? null, sendAt: at, localTime, message, link: /^https:\/\//.test(link) ? link : null }, select: { id: true } })
+    const reminder = await prisma.reminder.create({ data: { userId, tripId: tripId ?? null, sendAt: at, localTime, message, link: link || null }, select: { id: true } })
     const how = user?.phone ? 'by text' : user?._count.pushDevices ? 'as a notification on their iPhone' : null
-    return ok({ reminder_id: reminder.id, when: localTime, how: how ?? 'nowhere yet: they have no linked phone and no iPhone notifications on. Tell them to turn on notifications in the Postcard app or link their phone in Settings (Text Postcard).' })
+    return ok({ reminder_id: reminder.id, when: localTime, link: link ? (found?.via === 'Google Maps' ? `${link} (the place on Google Maps; no booking page was found on its website)` : link) : 'none (no booking page found)', how: how ?? 'nowhere yet: they have no linked phone and no iPhone notifications on. Tell them to turn on notifications in the Postcard app or link their phone in Settings (Text Postcard).' })
   },
 }
 
