@@ -1,5 +1,5 @@
 {
-  "originHash" : "67483d88f7fc4a9b33cfd9a877f8167203f7e28ea941dbb7a2e8c1b9c6b841f4",
+  "originHash" : "4e9fd25fce1298f4a824ba0939d24e757a344e2eb57b25fc2b83e51cf6fec3bd",
   "pins" : [
     {
       "identity" : "app-check",
@@ -17,6 +17,24 @@
       "state" : {
         "revision" : "a7caeda164dc5108bf4649472b28a5af65dc6f33",
         "version" : "2.1.0"
+      }
+    },
+    {
+      "identity" : "appsflyer-apple-rpc",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AppsFlyerSDK/appsflyer-apple-rpc.git",
+      "state" : {
+        "revision" : "c9de36e8da134d4537d3d29f0bb1085de9e4ff93",
+        "version" : "7.0.41"
+      }
+    },
+    {
+      "identity" : "appsflyerframework-static",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AppsFlyerSDK/AppsFlyerFramework-Static.git",
+      "state" : {
+        "revision" : "698c7af917d0c4b97bad055a2c616cde55a0fa74",
+        "version" : "7.0.4"
       }
     },
     {
