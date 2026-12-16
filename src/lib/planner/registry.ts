@@ -3,7 +3,7 @@ import { friendsPlaces, postcardPlaces, searchPlacesTool, placeDetailsTool, open
 import { weatherTool, localEventsTool, hotelPrices } from './tools/conditions'
 import { toursTool, tourDetailsTool } from './tools/tours'
 import { listTrips, getTrip, addPlaces } from './tools/trips'
-import { setReminder, listReminders, cancelReminder } from './tools/reminders'
+import { setReminder, listReminders, cancelReminder, bookingLink } from './tools/reminders'
 import { readChat } from './tools/chats'
 import { tripPlaces, movePlace, addVisit, addPlace } from './tools/tripEdits'
 import { removePlace, restorePlace, removeDay, updateTrip, planDays, reviewPlace, addPhotos, invitePerson, postTrip } from './tools/tripManage'
@@ -15,7 +15,7 @@ export const PLANNER_TOOLS: PlannerTool[] = [
   friendsPlaces, postcardPlaces, searchPlacesTool, placeDetailsTool, openingHoursTool, travelTimeTool,
   hotelPrices, toursTool, tourDetailsTool, weatherTool, localEventsTool,
   listTrips, getTrip, addPlaces,
-  setReminder, listReminders, cancelReminder, readChat,
+  setReminder, listReminders, cancelReminder, bookingLink, readChat,
   tripPlaces, movePlace, addVisit, addPlace, removePlace, restorePlace, removeDay, updateTrip, planDays, reviewPlace, addPhotos, invitePerson, postTrip,
 ]
 const byName = new Map(PLANNER_TOOLS.map(tool => [tool.name, tool]))

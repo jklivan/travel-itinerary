@@ -12,9 +12,9 @@ export type Route = { opener: string; lookups: Lookup[]; weather: { place: strin
 
 // The planner's tools each kind of lookup allows.
 export const LOOKUP_TOOLS: Record<Lookup, string[]> = {
-  places: ['search_places', 'place_details'], hours: ['opening_hours', 'travel_time'], weather: ['weather'],
+  places: ['search_places', 'place_details', 'booking_link'], hours: ['opening_hours', 'travel_time'], weather: ['weather'],
   hotel_prices: ['hotel_prices'], events: ['local_events'], tours: ['tours', 'tour_details'], web: ['web_search', 'web_fetch'],
-  reminders: ['set_reminder', 'list_reminders', 'cancel_reminder'],
+  reminders: ['set_reminder', 'list_reminders', 'cancel_reminder', 'booking_link'],
 }
 
 const GUIDE = `You're the first step of Postcard's AI trip planner. Read the traveler's newest message (with the end of the conversation for context) and return two things, before the main planner writes its answer.

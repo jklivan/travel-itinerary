@@ -22,7 +22,7 @@ const client = new Anthropic()
 
 // The planner's lookups in the chat (lib/planner). Friends' places and the traveler's own trips are already in the
 // travel data; other Postcard travelers' favourites come from postcard_places, after those.
-const CHAT_TOOLS = ['postcard_places', 'search_places', 'place_details', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
+const CHAT_TOOLS = ['postcard_places', 'search_places', 'place_details', 'booking_link', 'opening_hours', 'travel_time', 'weather', 'hotel_prices', 'local_events', 'tours', 'tour_details', 'set_reminder', 'list_reminders', 'cancel_reminder', 'read_chat']
 // Changing a trip (lib/planner/tools/tripEdits): only in the person's text thread, where a text like "add our Toro
 // reservation Monday at 6:15" is an instruction, not a planning question.
 const EDIT_TOOLS = ['trip_places', 'move_place', 'add_visit', 'add_place', 'remove_place', 'restore_place', 'remove_day', 'update_trip', 'plan_days', 'review_place', 'add_photos', 'invite_to_trip', 'post_trip']
@@ -31,6 +31,7 @@ const EDIT_TOOLS = ['trip_places', 'move_place', 'add_visit', 'add_place', 'remo
 // and a removed place or day's places can be brought back.
 const APP_EDIT_TOOLS = ['trip_places', 'move_place', 'add_place', 'remove_place', 'restore_place', 'remove_day', 'update_trip', 'plan_days']
 const STATUS: Record<string, string> = {
+  booking_link: 'Finding the booking page…',
   postcard_places: 'Checking what Postcard travelers loved…', trip_places: 'Reading your trip…', move_place: 'Updating your trip…', add_visit: 'Updating your trip…', add_place: 'Updating your trip…', remove_place: 'Updating your trip…', remove_day: 'Updating your trip…', restore_place: 'Updating your trip…', update_trip: 'Updating your trip…',
   plan_days: 'Planning your days…', review_place: 'Saving that…', add_photos: 'Adding your photos…', invite_to_trip: 'Sending the invite…', post_trip: 'Posting your trip…',
   search_places: 'Searching for places…', place_details: 'Checking place details…', opening_hours: 'Checking opening hours…',
@@ -278,6 +279,8 @@ export async function POST(request: Request) {
       if (allowed && /\b(rates?|pric(e|es|ing)|cost(s|ing)?|how much|availab(le|ility)|per night|cheaper|deals?)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.hotel_prices) allowed.add(tool)
       // An earlier chat about this trip can always be read in full.
       if (allowed && earlier.length) allowed.add('read_chat')
+      // Booking links, whenever they ask how or where to book (Josh, 12/16: "I can't pull up Sam's booking link from here").
+      if (allowed && /\b(book(ing)?|reserv(e|ation|ations)|resy|opentable|tock|link)\b/i.test(message)) allowed.add('booking_link')
       // Likewise reminders, when they ask for one (or say yes to the offer of one).
       if (allowed && /\b(remind(er|ers)?|alert me|let me know when|notify me|text me when)\b/i.test(message)) for (const tool of LOOKUP_TOOLS.reminders) allowed.add(tool)
       // A food need (vegetarian, an allergy) they've told it about, or mention now: restaurants can always be checked.

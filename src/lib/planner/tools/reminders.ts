@@ -60,3 +60,21 @@ export const cancelReminder: PlannerTool = {
     return removed.count ? ok('Cancelled.') : fail('No waiting reminder with that id. Use list_reminders.')
   },
 }
+
+// "What's the booking link for Sam's?": the place's booking page (lib/bookingLink), the same one a reminder gets.
+export const bookingLink: PlannerTool = {
+  name: 'booking_link',
+  description: 'Finds the booking page for a restaurant, tour or venue: its OpenTable, Resy, Tock or SevenRooms page from its own website, else the place on Google Maps (which often has Reserve a table). Use it when they ask how or where to book, or for the link, and give them the link itself.',
+  inputSchema: { type: 'object', additionalProperties: false, required: ['place'], properties: {
+    place: { type: 'string', description: 'Its name ("Sam\'s").' },
+    place_city: { type: 'string', description: 'The town it\'s in ("Snowmass Village, CO").' },
+  } },
+  async run(input) {
+    const place = text(input.place, 160)
+    if (!place) return fail('Say which place.')
+    const found = await findBookingLink(place, text(input.place_city, 120))
+    if (!found) return fail('No booking page found for that place. Suggest calling or its website.')
+    return ok(found.via === 'Google Maps' ? { link: found.url, note: 'This is the place on Google Maps: no booking page was found on its website. Say so, and that Reserve a table is there when the restaurant takes online bookings.' } : { link: found.url })
+  },
+}
+
