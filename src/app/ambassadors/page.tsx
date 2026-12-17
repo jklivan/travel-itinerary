@@ -14,7 +14,7 @@ const APPLY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSf32zX9DjHVzJOxB78Eb
 
 const perks: { icon: typeof Map; title: string; text: string }[] = [
   { icon: Briefcase, title: 'Real startup experience', text: 'Hands-on marketing and product development: work you can talk about in interviews.' },
-  { icon: Sparkles, title: 'Work directly with the founder', text: 'A direct line to the people building Postcard. Your feedback shapes what we make next.' },
+  { icon: Sparkles, title: 'Work directly with the founders', text: 'A direct line to the people building Postcard. Your feedback shapes what we make next.' },
   { icon: Map, title: 'Document your semester', text: 'Turn your weekend trips into guides you keep, and that other students can follow.' },
   { icon: Gift, title: 'Earn rewards', text: 'Get rewarded for the guides you post and the friends you bring to Postcard.' },
   { icon: Plane, title: 'Early access', text: 'Try new features before anyone else.' },
@@ -39,7 +39,7 @@ const lookingFor = [
 ]
 const steps = [
   { title: 'Apply', text: 'A short form about you, where you’re studying and how you travel. It takes a few minutes.' },
-  { title: 'Meet the founder', text: 'If it looks like a fit, a quick video call to get to know you.' },
+  { title: 'Meet the founders', text: 'If it looks like a fit, a quick video call to get to know you.' },
   { title: 'Get started', text: 'We pick a small founding group across different cities and get you set up before you go.' },
 ]
 
