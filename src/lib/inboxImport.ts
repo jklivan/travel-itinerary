@@ -132,6 +132,30 @@ export async function matchingPlan(userId: string, dates: { start: string; end: 
     ?? null
 }
 
+// Their trips near the booking's place whatever the dates, upcoming or just past (not ended over a month ago): the ones
+// to ask about when a booking fits none by date (lib/textPostcard asks rather than starting a new trip).
+export async function tripsNear(userId: string, places: ImportedPlace[]) {
+  const area = await emailedArea(places)
+  const lately = new Date(Date.now() - 30 * 86_400_000)
+  const plans = await prisma.itinerary.findMany({ where: { ...canEdit(userId), OR: [{ datesFlexible: true }, { endDate: { gte: lately } }] }, orderBy: { startDate: 'asc' }, take: 60,
+    select: { id: true, title: true, datesFlexible: true, startDate: true, endDate: true, destinations: { select: { name: true, country: true, lat: true, lng: true } } } })
+  return plans.filter(plan => plan.destinations.some(stop => stop.name !== 'Destination to decide' && (
+    (area && stop.lat != null && stop.lng != null && distanceMiles(area, { lat: stop.lat, lng: stop.lng }) <= NEAR_MILES)
+    || places.some(place => samePlanDestination(stop, { name: place.destination, country: place.country })))))
+}
+
+// A booking read with the wrong year (a screenshot shows "Wed, Dec 30", no year): the same dates a year either side,
+// when that lands on one of their trips there. Returns the trip and how many years to move the dates.
+async function sameDatesOtherYear(userId: string, dates: { start: string; end: string }, places: ImportedPlace[]) {
+  for (const years of [1, -1]) {
+    const moved = { start: shiftYears(dates.start, years), end: shiftYears(dates.end, years) }
+    const plan = await matchingPlan(userId, moved, places)
+    if (plan) return { plan, years }
+  }
+  return null
+}
+const shiftYears = (date: string, years: number) => `${Number(date.slice(0, 4)) + years}${date.slice(4)}`
+
 const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 function reply(to: string, subject: string, lines: string[], links: { href: string; label: string }[] = []) {
   const text = [...lines, ...links.map(link => `${link.label}: ${link.href}`)].join('\n\n')
@@ -194,7 +218,8 @@ export async function processInboundEmail(emailId: string, origin: string) {
   if (!places.length) { await reply(byOther ? user.email : sender, byOther ? `Nothing found in ${sender}’s email` : subject, ['Postcard couldn’t find any hotels, restaurants or things to do in that email. Send a booking confirmation or a trip summary that names the places and their towns.']); return }
 
   const imported = await importForUser(user.id, parts, places, stableId(emailId, 'inbox'))
-  if (!imported) return
+  // An email never asks which trip (no askIfUnsure), so it's always imported somewhere.
+  if (!imported || 'unsure' in imported) return
   const { plan, created, checks, refs, summary } = imported
   const checkLine = checks.length ? [`${checks.length === 1 ? `${checks[0]}’s booking is` : `The bookings for ${checks.slice(0, -1).join(', ')} and ${checks.at(-1)} are`} for a different day or time than your trip has. Open Postcard to choose which is right; it moves ${checks.length === 1 ? 'it' : 'them'} if you pick the booking.`] : []
   if (byOther) await reply(sender, subject, [`Added ${places.length} ${places.length === 1 ? 'place' : 'places'} to their Postcard trip “${plan.title}”. Thanks!`])
@@ -204,17 +229,30 @@ export async function processInboundEmail(emailId: string, origin: string) {
 
 // Places read from an email or a text, added to the private plan they belong to (its dates or places match), or a new
 // one (always a new one with newTrip). `id` is stable per email or text, so a retry finds the same import and plan.
-// preferTripId: the trip the conversation is about (a text sent mid-conversation), used when dates and places don't
-// settle which trip it goes in.
-export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string, { newTrip = false, preferTripId = null as string | null } = {}) {
+// askIfUnsure (texting): when it fits no trip by date but one of theirs is near its place, nothing is imported and
+// { unsure } comes back, for the texting planner to ask which trip (it knows the conversation), not a new trip.
+export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string, { newTrip = false, askIfUnsure = false } = {}) {
   const user = { id: userId }
-  const dates = datesOf(parts, places)
+  let dates = datesOf(parts, places)
   // This email's own ids: its import and any plan it starts, both found again from one reference in the reply's links.
   const refs = inboxRefs(id)
   let plan: { id: string; title: string } | null = newTrip ? null : await matchingPlan(user.id, dates, places)
-    ?? (preferTripId ? await prisma.itinerary.findFirst({ where: { id: preferTripId, ...canEdit(user.id) }, select: { id: true, title: true } }) : null)
-  // Why it went where it did, for checking a wrong trip later (Jen's Sam's booking started a new trip, 12/17).
-  log('import trip', JSON.stringify({ dates, places: places.slice(0, 3).map(place => [place.name, place.destination]), matched: plan?.id ?? null, preferred: preferTripId, newTrip }))
+  // Read with the wrong year? The trip they're planning there tells which (Jen, 12/17: a Sam's booking started a new trip).
+  let movedYears = 0
+  if (!plan && !newTrip && dates) {
+    const other = await sameDatesOtherYear(user.id, dates, places)
+    if (other) {
+      plan = other.plan; movedYears = other.years
+      dates = { start: shiftYears(dates.start, movedYears), end: shiftYears(dates.end, movedYears) }
+      for (const place of places) { if (place.date) place.date = shiftYears(place.date, movedYears); if (place.endDate) place.endDate = shiftYears(place.endDate, movedYears) }
+    }
+  }
+  // Why it went where it did, for checking a wrong trip later.
+  log('import trip', JSON.stringify({ dates, places: places.slice(0, 3).map(place => [place.name, place.destination, place.date]), matched: plan?.id ?? null, movedYears, newTrip }))
+  if (!plan && !newTrip && askIfUnsure) {
+    const near = await tripsNear(user.id, places)
+    if (near.length) return { unsure: true as const, trips: near.map(trip => ({ id: trip.id, title: trip.title, dates: trip.datesFlexible ? null : `${trip.startDate.toISOString().slice(0, 10)} to ${trip.endDate.toISOString().slice(0, 10)}` })) }
+  }
   const created = !plan
   if (!plan) {
     const title = parts.map(part => part.title?.trim()).find(Boolean)?.slice(0, 160) || `Trip to ${places[0].destination}`

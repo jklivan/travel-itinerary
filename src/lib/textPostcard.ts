@@ -40,36 +40,18 @@ const MAX_MEDIA_BYTES = 20 * 1024 * 1024
 
 type SavedTurn = { role: string; text?: string; title?: string; tripDays?: number; tripDates?: { start: string; end: string }; madeTripId?: string
   recommendations?: { name: string; type: string; why: string; destination: string; country: string | null; day: number | null; friendName: string }[] }
-type Thread = { id: string; turns: SavedTurn[]; updatedAt?: Date }
+type Thread = { id: string; turns: SavedTurn[] }
 
 // The person's text thread: one ongoing conversation, made the first time they text.
 async function textThread(userId: string): Promise<Thread> {
-  const found = await prisma.planChat.findFirst({ where: { userId, channel: 'text' }, orderBy: { createdAt: 'asc' }, select: { id: true, turns: true, updatedAt: true } })
-    ?? await prisma.planChat.create({ data: { userId, channel: 'text', history: [], turns: [] }, select: { id: true, turns: true, updatedAt: true } })
-  return { id: found.id, turns: Array.isArray(found.turns) ? found.turns as SavedTurn[] : [], updatedAt: found.updatedAt }
+  const found = await prisma.planChat.findFirst({ where: { userId, channel: 'text' }, orderBy: { createdAt: 'asc' }, select: { id: true, turns: true } })
+    ?? await prisma.planChat.create({ data: { userId, channel: 'text', history: [], turns: [] }, select: { id: true, turns: true } })
+  return { id: found.id, turns: Array.isArray(found.turns) ? found.turns as SavedTurn[] : [] }
 }
 
 // The latest back-and-forth in the thread, as lines, for the router and the lookup assistant.
 const recentLines = (thread: Thread, count = 10) => thread.turns.filter(turn => (turn.role === 'user' || turn.role === 'assistant') && turn.text)
   .slice(-count).map(turn => `${turn.role === 'user' ? 'Them' : 'Postcard'}: ${turn.text!.slice(0, 500)}`).join('\n')
-
-// The trip the conversation has been about lately: the latest of the last few texts that names one of their trips (its
-// title or a place in it), when only one fits. A screenshot sent mid-conversation goes there when its dates and places
-// don't settle which trip it is (Jen, 12/17: a Sam's booking, sent while talking about Snowmass, started a new trip).
-async function conversationTrip(userId: string, thread: Thread) {
-  if (!thread.updatedAt || Date.now() - thread.updatedAt.getTime() > 12 * 3_600_000) return null
-  const lines = thread.turns.filter(turn => (turn.role === 'user' || turn.role === 'assistant') && turn.text).slice(-10).map(turn => turn.text!.toLowerCase()).reverse()
-  if (!lines.length) return null
-  const trips = await prisma.itinerary.findMany({ where: canEdit(userId), orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, title: true, destinations: { select: { name: true } } } })
-  const names = trips.map(trip => ({ id: trip.id, names: [trip.title.replace(/^(trip|family trip|weekend|long weekend) (to|in) /i, ''), ...trip.destinations.map(stop => stop.name.split(',')[0])]
-    .map(name => name.trim().toLowerCase()).filter(name => name.length > 3 && name !== 'destination to decide') }))
-  for (const line of lines) {
-    const named = names.filter(trip => trip.names.some(name => line.includes(name)))
-    if (named.length === 1) return named[0].id
-    if (named.length > 1) return null
-  }
-  return null
-}
 
 // A text and its reply, when someone other than the planner answered it (a lookup, an import, a trip made): added to
 // the thread so the planner knows it happened.
@@ -125,8 +107,10 @@ async function answer(userId: string, from: string, text: string, event: Incomin
     // .pluginPayloadAttachment files, with nothing in them to read: Jen got "I can read screenshots…" once per part.
     // The words sent with it are answered like any text, and a preview part on its own is skipped quietly.
     const preview = /pluginPayloadAttachment/i.test(event.media_url)
-    const unreadable = preview ? 'preview' : await importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip, newTrip ? null : await conversationTrip(user.id, thread).catch(() => null))
+    const unreadable = preview ? 'preview' : await importMedia(user.id, from, event.media_url, event.message_handle ?? event.media_url, origin, newTrip)
     if (!unreadable) return
+    // A booking that fits no trip by date: the planner asks which trip, with the conversation in mind.
+    if (typeof unreadable === 'object' && 'unsure' in unreadable) return oneAtATime(user.id, async () => assist(user.id, from, `${unreadable.unsure}${text ? ` ${text}` : ''}`, origin, newTrip, await textThread(user.id)))
     if (typeof unreadable === 'object') {
       const kept = await keepTextPhoto(thread.id, unreadable.photo, unreadable.type)
       if (!text) return askWherePhotoGoes(user.id, from, kept.url, thread.id)
@@ -150,7 +134,8 @@ async function answer(userId: string, from: string, text: string, event: Incomin
     }
     // A pasted itinerary or list of places (long, or several lines) is imported; anything else is a question for the planner.
     if (text.length > 280 || text.split('\n').filter(line => line.trim()).length >= 4) {
-      const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip, newTrip ? null : await conversationTrip(user.id, latest).catch(() => null))
+      const imported = await importParts(user.id, from, [await extractFromText(text.slice(0, 40000), extractPrompt(true, []))], event.message_handle ?? text, origin, newTrip)
+      if (typeof imported === 'object') return assist(user.id, from, imported.unsure, origin, newTrip, latest)
       if (imported) return
     }
     // Photos sent with this text, or just before it: the planner is told, so "this is from Toro" can put them there.
@@ -230,7 +215,7 @@ async function linkPhone(from: string, code: string) {
 // Returns 'unreadable' for a file it can't read (not a photo, screenshot or PDF), 'preview' for what looks like a
 // link's preview part (no type, or plain bytes), or the photo itself when it has no places in it, for answer() to
 // decide; otherwise it replies itself.
-async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean, preferTripId: string | null = null): Promise<'unreadable' | 'preview' | { photo: Buffer; type: string } | void> {
+async function importMedia(userId: string, from: string, url: string, handle: string, origin: string, newTrip: boolean): Promise<'unreadable' | 'preview' | { photo: Buffer; type: string } | { unsure: string } | void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null)
   const type = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
   const buffer = response?.ok ? Buffer.from(await response.arrayBuffer()) : null
@@ -240,17 +225,23 @@ async function importMedia(userId: string, from: string, url: string, handle: st
     : /^image\/(jpeg|png|webp|gif|heic)$/.test(type) ? await extractFromImageBase64(buffer.toString('base64'), type === 'image/heic' ? 'image/jpeg' : type, prompt)
     : null
   if (!part) return !type || type === 'application/octet-stream' ? 'preview' : 'unreadable'
-  if (await importParts(userId, from, [part], handle, origin, newTrip, preferTripId)) return
+  const imported = await importParts(userId, from, [part], handle, origin, newTrip)
+  if (typeof imported === 'object') return imported
+  if (imported) return
   // A photo with no bookings or places in it (the view, dinner): one to put on a place or the trip.
   if (type.startsWith('image/')) return { photo: buffer, type }
   await reply(from, 'I couldn’t find any hotels, restaurants or things to do in that. Send a booking confirmation or a list that names the places and their towns.')
 }
 
-async function importParts(userId: string, from: string, parts: ExtractedItinerary[], handle: string, origin: string, newTrip = false, preferTripId: string | null = null) {
+// A booking that fits none of their trips by date, though one is near its place, isn't imported: { unsure } describes it
+// for the planner, which knows the conversation, to ask which trip (or propose one and wait for yes). Jen, 12/17: a Sam's
+// booking for her Snowmass trip started a new trip.
+async function importParts(userId: string, from: string, parts: ExtractedItinerary[], handle: string, origin: string, newTrip = false): Promise<boolean | { unsure: string }> {
   const places = parts.flatMap(part => importedPlaces(part)).slice(0, 200)
   if (!places.length) return false
-  const result = await importForUser(userId, parts, places, stableId(handle, 'text'), { newTrip, preferTripId })
+  const result = await importForUser(userId, parts, places, stableId(handle, 'text'), { newTrip, askIfUnsure: true })
   if (!result) { await reply(from, 'Something went wrong adding those places. Please try again in a moment.'); return true }
+  if ('unsure' in result) return { unsure: `(They sent a booking or list that doesn't match any of their trips' dates, so nothing was added yet: ${places.slice(0, 8).map(place => [place.name, place.type === 'hotel' ? 'stay' : place.type === 'food_drink' ? 'restaurant' : place.type, place.destination, place.date, place.time, place.nights ? `${place.nights} nights` : '', place.booking ? `booking: ${place.booking}` : ''].filter(Boolean).join(', ')).join('; ')}. Their trips near it: ${(result.trips ?? []).map(trip => `"${trip.title}" (trip id ${trip.id}${trip.dates ? `, ${trip.dates}` : ''})`).join('; ')}. From the conversation and these trips, work out which trip it belongs in; the date may have been read with the wrong year. If it's clear, propose adding it there with its date and time; if not, ask which trip, or whether it's a new trip.)` }
   const { plan, created, checks, refs, summary } = result
   await reply(from, [
     `${created ? 'Started a new private trip' : 'In your trip'}, “${plan.title}”:\n${summary.map(line => `• ${line}`).join('\n')}`,
