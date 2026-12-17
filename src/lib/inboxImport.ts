@@ -109,8 +109,7 @@ const NEAR_MILES = 50
 export async function matchingPlan(userId: string, dates: { start: string; end: string } | null, places: ImportedPlace[]) {
   const select = { id: true, title: true, datesFlexible: true, startDate: true, endDate: true,
     destinations: { select: { name: true, country: true, lat: true, lng: true, items: { where: { lat: { not: null } }, select: { lat: true, lng: true }, take: 1 } } } } as const
-  // Every trip they can change, posted ones too (a screenshot of Jen's Sam's booking started a new trip, 12/17, probably as her
-  // Snowmass trip was posted); private ones first.
+  // Every trip they can change, posted ones too (a booking for a trip already shared still belongs in it); private ones first.
   const find = () => prisma.itinerary.findMany({ where: canEdit(userId), orderBy: [{ visibility: 'asc' }, { createdAt: 'desc' }], take: 60, select: { ...select, visibility: true } })
   let plans = await find()
   const day = (value: Date) => value.toISOString().slice(0, 10)
@@ -205,12 +204,17 @@ export async function processInboundEmail(emailId: string, origin: string) {
 
 // Places read from an email or a text, added to the private plan they belong to (its dates or places match), or a new
 // one (always a new one with newTrip). `id` is stable per email or text, so a retry finds the same import and plan.
-export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string, { newTrip = false } = {}) {
+// preferTripId: the trip the conversation is about (a text sent mid-conversation), used when dates and places don't
+// settle which trip it goes in.
+export async function importForUser(userId: string, parts: ExtractedItinerary[], places: ImportedPlace[], id: string, { newTrip = false, preferTripId = null as string | null } = {}) {
   const user = { id: userId }
   const dates = datesOf(parts, places)
   // This email's own ids: its import and any plan it starts, both found again from one reference in the reply's links.
   const refs = inboxRefs(id)
   let plan: { id: string; title: string } | null = newTrip ? null : await matchingPlan(user.id, dates, places)
+    ?? (preferTripId ? await prisma.itinerary.findFirst({ where: { id: preferTripId, ...canEdit(user.id) }, select: { id: true, title: true } }) : null)
+  // Why it went where it did, for checking a wrong trip later (Jen's Sam's booking started a new trip, 12/17).
+  log('import trip', JSON.stringify({ dates, places: places.slice(0, 3).map(place => [place.name, place.destination]), matched: plan?.id ?? null, preferred: preferTripId, newTrip }))
   const created = !plan
   if (!plan) {
     const title = parts.map(part => part.title?.trim()).find(Boolean)?.slice(0, 160) || `Trip to ${places[0].destination}`

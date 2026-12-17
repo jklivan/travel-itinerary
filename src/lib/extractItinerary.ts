@@ -151,6 +151,14 @@ async function extract(content: Anthropic.Beta.BetaContentBlockParam[]): Promise
   catch { throw new Error('Could not extract itinerary.') }
 }
 
+// What a picture says, for the planner (read_photo): every word in it as written, then a line on what it shows (a
+// screenshot of a message, a menu, a sign). Not an itinerary: a quick read with Sonnet.
+export async function readImageText(base64: string, contentType: string) {
+  const response = await client.messages.create({ model: 'claude-sonnet-5-5', max_tokens: 4000,
+    messages: [{ role: 'user', content: [await imageBlock(base64, contentType) as Anthropic.ImageBlockParam, { type: 'text', text: 'Write out all the text in this image exactly as it appears (keep line breaks; skip phone status bars and keyboard keys). Then, on a last line starting "Shows:", say in one sentence what the image is.' }] }] })
+  return response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('').trim()
+}
+
 export async function extractFromText(text: string, prompt: string): Promise<ExtractedItinerary> {
   return extract([{ type: 'text', text: `${prompt}\n\n<document>\n${text}\n</document>` }])
 }

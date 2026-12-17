@@ -30,6 +30,12 @@ export async function waitingTextPhotos(userId: string) {
   return photoTurns((await thread(userId))?.turns).filter(turn => !turn.used && Date.parse(turn.at) > since).map(turn => turn.url)
 }
 
+// The latest photos texted in the last day, newest last, whether or not they've gone anywhere (read_photo reads them).
+export async function recentTextPhotos(userId: string, count = 1) {
+  const since = Date.now() - FRESH_MS
+  return photoTurns((await thread(userId))?.turns).filter(turn => Date.parse(turn.at) > since).slice(-count).map(turn => turn.url)
+}
+
 // Sent on its own and nothing has dealt with it since (no text came with it, and it's the latest photo): time to ask
 // where it goes.
 export async function photoStillWaiting(userId: string, url: string) {
