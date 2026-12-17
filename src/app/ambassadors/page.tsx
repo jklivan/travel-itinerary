@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 const APPLY_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSf32zX9DjHVzJOxB78Eb6uXpA_g_fDFy4C0_NmIsIsEqvZ1Dg/viewform'
 
 const perks: { icon: typeof Map; title: string; text: string }[] = [
-  { icon: Briefcase, title: 'Real startup experience', text: 'Hands-on marketing, community building and product development: work you can talk about in interviews.' },
+  { icon: Briefcase, title: 'Real startup experience', text: 'Hands-on marketing and product development: work you can talk about in interviews.' },
   { icon: Sparkles, title: 'Work directly with the founder', text: 'A direct line to the people building Postcard. Your feedback shapes what we make next.' },
   { icon: Map, title: 'Document your semester', text: 'Turn your weekend trips into guides you keep, and that other students can follow.' },
   { icon: Gift, title: 'Earn rewards', text: 'Get rewarded for the guides you post and the friends you bring to Postcard.' },
