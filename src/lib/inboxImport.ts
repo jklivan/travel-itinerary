@@ -109,7 +109,9 @@ const NEAR_MILES = 50
 export async function matchingPlan(userId: string, dates: { start: string; end: string } | null, places: ImportedPlace[]) {
   const select = { id: true, title: true, datesFlexible: true, startDate: true, endDate: true,
     destinations: { select: { name: true, country: true, lat: true, lng: true, items: { where: { lat: { not: null } }, select: { lat: true, lng: true }, take: 1 } } } } as const
-  const find = () => prisma.itinerary.findMany({ where: { ...canEdit(userId), isPlan: true, visibility: 'draft' }, orderBy: { createdAt: 'desc' }, take: 50, select })
+  // Every trip they can change, posted ones too (a screenshot of Jen's Sam's booking started a new trip, 12/17, probably as her
+  // Snowmass trip was posted); private ones first.
+  const find = () => prisma.itinerary.findMany({ where: canEdit(userId), orderBy: [{ visibility: 'asc' }, { createdAt: 'desc' }], take: 60, select: { ...select, visibility: true } })
   let plans = await find()
   const day = (value: Date) => value.toISOString().slice(0, 10)
   const overlaps = (plan: (typeof plans)[number]) => !!dates && !plan.datesFlexible && daysBetween(day(plan.endDate), dates.start) <= 1 && daysBetween(dates.end, day(plan.startDate)) <= 1

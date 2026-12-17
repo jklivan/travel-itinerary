@@ -30,6 +30,15 @@ export async function findTrip(userId: string, value: unknown): Promise<{ trip: 
   if (byId) return { trip: byId }
   const named = { OR: [{ id: wanted }, { title: { contains: wanted, mode: 'insensitive' as const } }, { destinations: { some: { name: { contains: wanted, mode: 'insensitive' as const } } } }] }
   const matches = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), named] }, orderBy: { startDate: 'asc' }, take: 10, select: tripSelect })
+  // Nothing with the whole phrase: every word of it in the trip's name or places ("Snowmass trip" for "Trip to Snowmass";
+  // the planner's own wording missed Jen's trip, 12/17).
+  if (!matches.length) {
+    const words = wanted.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2 && !['trip', 'trips', 'the', 'our', 'and', 'for', 'with', 'family', 'plan'].includes(word))
+    if (words.length) {
+      const some = await prisma.itinerary.findMany({ where: { AND: [canEdit(userId), { OR: words.flatMap(word => [{ title: { contains: word, mode: 'insensitive' as const } }, { destinations: { some: { name: { contains: word, mode: 'insensitive' as const } } } }]) }] }, orderBy: { startDate: 'asc' }, take: 20, select: { ...tripSelect, destinations: { select: { name: true } } } })
+      matches.push(...some.filter(trip => { const text = [trip.title, ...trip.destinations.map(stop => stop.name)].join(' ').toLowerCase(); return words.every(word => text.includes(word)) }))
+    }
+  }
   if (matches.length === 1) return { trip: matches[0] }
   // Several matches, upcoming or past, always mean asking which.
   if (matches.length > 1) return { error: `More than one trip matches "${wanted}": ${matches.map(trip => `${describeTrip(trip, userId)} (trip id ${trip.id})`).join('; ')}. Ask them which one, then use its trip id.` }

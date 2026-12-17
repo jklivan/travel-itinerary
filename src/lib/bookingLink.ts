@@ -36,8 +36,9 @@ async function bookingOn(site: string, name: string) {
     // Addresses as written in the page's code: escaped characters back to themselves, so "&quot;" or "#038;" doesn't end up in the link.
     .replace(/&quot;|&#0?34;|&#x22;/gi, '"').replace(/&amp;|&#0?38;|&#x26;/gi, '&').replace(/#038;/g, '&').replace(/\\\//g, '/')
   const words = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(word => word.length > 2 && !['the', 'and', 'restaurant', 'bar'].includes(word))
-  const found: { url: string; score: number }[] = []
-  for (const [address] of html.matchAll(/https?:\/\/[^"'\s<>)\\]+/gi)) {
+  const found: { url: string; score: number; where: number }[] = []
+  for (const match of html.matchAll(/https?:\/\/[^"'\s<>)\\]+/gi)) {
+    const [address] = match
     let url: URL
     try { url = new URL(address) } catch { continue }
     if (!isBookingHost(url)) continue
@@ -47,9 +48,14 @@ async function bookingOn(site: string, name: string) {
     for (const tag of [...url.searchParams.keys()]) if (/^(utm_|ot_|fbclid|gclid)/i.test(tag)) url.searchParams.delete(tag)
     url.hash = ''
     const path = decodeURIComponent(url.pathname + url.search).toLowerCase()
-    found.push({ url: url.toString().replace(/^http:/, 'https:'), score: words.filter(word => path.includes(word)).length })
+    const named = words.filter(word => path.includes(word)).length
+    // Where it sits on the page: the Reserve button's link beats an address only in the page's hidden data (Sam's had an
+    // old Resy page in its search-engine data and Tock on its Make a Reservation button: Jen, 12/17, "wrong link").
+    const before = html.slice(Math.max(0, match.index - 300), match.index), around = html.slice(Math.max(0, match.index - 300), match.index + address.length + 300)
+    const where = (/href\s*=\s*["']?$/i.test(before) ? 2 : 0) + (/reserv|book a table|book now|make a booking/i.test(around.replace(/<[^>]+>/g, ' ')) ? 1 : 0) - (/"sameAs"|"url"\s*:|application\/ld\+json/i.test(before) ? 2 : 0)
+    found.push({ url: url.toString().replace(/^http:/, 'https:'), score: named, where })
   }
   // Only an address with the place's name in it: a hotel or ranch site's other booking (its sleigh-ride dinner, its spa)
   // is worse than none, and then Google Maps (with its Reserve a table) is sent instead.
-  return found.filter(link => link.score > 0).sort((a, b) => b.score - a.score)[0]?.url ?? null
+  return found.filter(link => link.score > 0).sort((a, b) => b.score - a.score || b.where - a.where)[0]?.url ?? null
 }
