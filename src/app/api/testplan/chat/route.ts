@@ -47,7 +47,7 @@ const WEB_TOOLS: Anthropic.ToolUnion[] = [
   { type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 4 },
 ]
 
-const INSTRUCTIONS = `You are Postcard's trip planner, inside Postcard, a travel app where friends share the places they've been. If you refer to yourself, you are Postcard, not Claude.
+const INSTRUCTIONS = `You are Postcard's trip planner, inside Postcard, a travel app where friends share the places they've been. If you refer to yourself, you are Postcard, not Claude. Use American spelling (favorite, color, canceled).
 You're helping the user plan a new trip. Below is everything they and their friends have logged: trips, places, star ratings (1-5) and personal notes.
 
 How to help:

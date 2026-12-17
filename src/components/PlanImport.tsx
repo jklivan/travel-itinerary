@@ -66,7 +66,7 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
         const separately = files.filter(file => !together.includes(file))
         // Other documents one at a time; one that can't be read doesn't stop the rest.
         for (const [index, current] of separately.entries()) {
-          if (abort.signal.aborted) throw Error('Import cancelled.')
+          if (abort.signal.aborted) throw Error('Import canceled.')
           setStage(separately.length > 1 ? `Reading ${index + 1} of ${separately.length}: ${current.name}…` : 'Reading your file…')
           try {
             const payload = await readFileForUpload(current, abort.signal)
@@ -77,7 +77,7 @@ export default function PlanImport({ tripId, destinations = [], trip = null, onC
         setStage('Finding your places…')
         result.push(...await extract({ text }, 'your notes'))
       }
-      if (abort.signal.aborted) throw Error('Import cancelled.')
+      if (abort.signal.aborted) throw Error('Import canceled.')
       if (!result.length) throw Error(failed.length ? `Couldn’t read ${failed.join(', ')}. Please try again.` : 'No places found. Add a destination and place names to your notes, then try again.')
       if (result.length > 200) throw Error('Please split this into smaller imports of up to 200 places.')
       // Booked places in date and time order.

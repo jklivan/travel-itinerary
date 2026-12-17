@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { SUPPORT_EMAIL } from '@/lib/support'
 
-export const metadata: Metadata = { title: 'About Postcard', description: 'Postcard is a social travel app: share the trips you’ve taken, see where your friends have been, and plan your next trip from their favourite places.' }
+export const metadata: Metadata = { title: 'About Postcard', description: 'Postcard is a social travel app: share the trips you’ve taken, see where your friends have been, and plan your next trip from their favorite places.' }
 
 // What Postcard is and does, for anyone (signed in or not): linked from the signed-out home page, and the app home
 // page Google's OAuth review checks (it has to describe the app and how it uses Google data without a sign-in).

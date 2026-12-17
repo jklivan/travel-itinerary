@@ -48,7 +48,7 @@ export default function AmbassadorsPage() {
     <p className="type-label">Spring 2027 applications open</p>
     <h1 className="type-display mt-2">Your semester abroad. Worth sharing.</h1>
     <p className="mt-4 type-body">Become a founding Postcard Abroad Ambassador. We’re looking for a small group of entrepreneurial, travel-loving students studying abroad this spring to document their travels, create destination guides, bring Postcard to their friends, and help shape the product.</p>
-    <p className="mt-3 type-body text-ink-soft">Postcard is a social travel app for planning trips, saving your favourite places and sharing recommendations with friends.</p>
+    <p className="mt-3 type-body text-ink-soft">Postcard is a social travel app for planning trips, saving your favorite places and sharing recommendations with friends.</p>
     <div className="mt-6 flex flex-wrap items-center gap-3">
       <a href={APPLY_URL} target="_blank" rel="noopener noreferrer" className="btn btn-primary">Apply now</a>
       <span className="type-meta">No minimum follower count.</span>

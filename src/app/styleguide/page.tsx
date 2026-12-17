@@ -20,7 +20,7 @@ const COLORS = ['ink', 'ink-soft', 'link', 'slate', 'muted', 'brown', 'terracott
 
 export default function StyleGuide() {
   return <div className="page-narrow space-y-12">
-    <header className="page-header"><h1 className="type-display">Style guide</h1><p className="page-subtitle">The only text styles, colours, buttons and page widths Postcard uses.</p></header>
+    <header className="page-header"><h1 className="type-display">Style guide</h1><p className="page-subtitle">The only text styles, colors, buttons and page widths Postcard uses.</p></header>
 
     <section className="space-y-5"><h2 className="type-title">Text</h2>
       {TYPE.map(type => <div key={type.name} className="panel space-y-2 p-4">

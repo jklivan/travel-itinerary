@@ -388,7 +388,7 @@ ${recent || '(nothing yet)'}`
 // can still hand over to the planner or make the trip if the text turns out to need it.
 async function lookup(userId: string, from: string, text: string, origin: string, thread: Thread) {
   const recent = recentLines(thread)
-  const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
+  const system = `You are Postcard, a travel app where friends share the places they've been, answering a text message. Reply in plain text for a phone, in American spelling: short (a few lines), friendly, no markdown, no bullet symbols beyond simple dashes, and include the url of any trip you mention. Today is ${new Date().toISOString().slice(0, 10)}.
 Use the tools to look up the person's own trips (list_trips, then get_trip), their friends' trips (friend_trips) and what friends loved somewhere (friends_picks). Never invent trips or places. For planning, suggestions, hotel rates or prices, availability, weather, events or tours, call plan_trip (never say Postcard can't check prices: the planner can). When they want the planner's plan made into a trip, call make_trip. To add, move or change places in a trip, call plan_trip (the planner makes the change).${recent ? `\n\nThe conversation so far (latest last), which this text continues:\n${recent}` : ''}`
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
   try {
