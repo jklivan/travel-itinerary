@@ -84,6 +84,18 @@ async function reply(to: string, out: string, extra: Partial<SavedTurn> = {}) {
   if (context) await appendExchange(context.threadId, context.userText, out, extra).catch(error => log('thread append failed', error instanceof Error ? error.message : error))
 }
 
+// A text Postcard sent on its own (a trip text, lib/tripTexts), added to their thread so a reply to it ("add the first
+// one") is understood.
+export async function noteSentText(userId: string, out: string) {
+  // Shown as Postcard's message alone; the planner's history gets a stand-in for their side, as turns there alternate.
+  const thread = await textThread(userId)
+  const chat = await prisma.planChat.findUnique({ where: { id: thread.id }, select: { turns: true, history: true } })
+  if (!chat) return
+  const turns = [...(chat.turns as Prisma.JsonArray), { role: 'assistant', text: out, recommendations: [] }]
+  const history = [...(chat.history as Prisma.JsonArray), { role: 'user', content: '(No text from them: Postcard texted them first, about their trip.)' }, { role: 'assistant', content: out }]
+  await prisma.planChat.update({ where: { id: thread.id }, data: { turns: turns as Prisma.InputJsonValue, history: history as Prisma.InputJsonValue } })
+}
+
 export async function handleText(event: IncomingText, origin: string) {
   if (event.is_outbound || event.group_id) return
   const from = e164(event.from_number ?? '')
@@ -120,6 +132,13 @@ async function answer(userId: string, from: string, text: string, event: Incomin
     }
   }
   if (!text) return
+  // Trip texts (lib/tripTexts) off or back on.
+  const tripTexts = /^\s*(stop|no more|turn off|pause|start|resume|turn on)\b[^.?!]{0,12}\btrip (texts?|reminders?|messages?)\s*[.!]*\s*$/i.exec(text)
+  if (tripTexts) {
+    const on = /^(start|resume|turn on)$/i.test(tripTexts[1])
+    await prisma.user.update({ where: { id: user.id }, data: { tripTexts: on } })
+    return void reply(from, on ? 'Trip texts are back on: your plan each morning of a trip, and a heads-up when a dinner isn’t planned.' : 'OK, no more trip texts. Text START TRIP TEXTS any time to turn them back on (or use Settings in the app).')
+  }
   // One text at a time per person, each seeing the thread as the last one left it ("move Toro to Tuesday", then
   // "actually Wednesday"). Photos and files above don't wait, so a caption can find its photo.
   return oneAtATime(user.id, async () => {

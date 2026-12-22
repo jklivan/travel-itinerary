@@ -1,0 +1,172 @@
+import { prisma } from '@/lib/prisma'
+import { pushConfigured, sendToDevices } from '@/lib/push'
+import { sendText } from '@/lib/sendblue'
+import { travelTime, type Stop } from '@/lib/planner/google'
+import { postedPlaces } from '@/lib/planner/tools/places'
+import { findBookingLink } from '@/lib/bookingLink'
+import { noteSentText } from '@/lib/textPostcard'
+import { daysBetween } from '@/lib/placeDates'
+
+// Trip texts (#304, Jen 12/21): Postcard texting people about their own trip without being asked.
+// - morning: each day of a trip, about 8am where they are, that day's plan ("12:30pm lunch at Sam's, 15 min from the
+//   Viceroy"). By text if their phone is linked, else a push notification to the app.
+// - gap: the afternoon before a day with no dinner planned, a few places friends loved, with booking links. Text only:
+//   their reply goes to the texting planner, which can add one.
+// Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded (TripText) so it goes once. For testers
+// while it's new: ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS; TRIP_TEXTS_OPEN=1 is everyone. Anyone can
+// turn them off in Settings or by texting "stop trip texts".
+
+const log = (...parts: unknown[]) => console.log('[trip-texts]', ...parts)
+type Kind = 'morning' | 'gap'
+// The local hours each is sent in (it's sent at the first run inside them).
+const WINDOW: Record<Kind, [number, number]> = { morning: [8, 11], gap: [15, 19] }
+
+export function tripTextsAllowed(email: string | null | undefined) {
+  if (process.env.TRIP_TEXTS_OPEN === '1') return true
+  if (!email) return false
+  const testers = [process.env.ADMIN_EMAIL ?? '', ...(process.env.TRIP_TEXTS_TESTERS ?? '').split(',')].map(value => value.trim().toLowerCase()).filter(Boolean)
+  return testers.includes(email.toLowerCase())
+}
+
+// The time zone at a place (Open-Meteo, no key needed), remembered while the server runs.
+const zones = new Map<string, string | null>()
+async function timeZoneAt(lat: number, lng: number) {
+  const key = `${lat.toFixed(1)},${lng.toFixed(1)}`
+  if (zones.has(key)) return zones.get(key)!
+  const zone = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&timezone=auto&forecast_days=1&current=temperature_2m`, { signal: AbortSignal.timeout(8000) })
+    .then(response => response.ok ? response.json() as Promise<{ timezone?: string }> : null).then(body => body?.timezone ?? null).catch(() => null)
+  zones.set(key, zone)
+  return zone
+}
+
+// The date and hour now in a time zone.
+function localNow(timeZone: string, at = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' }).formatToParts(at).map(part => [part.type, part.value]))
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) }
+}
+
+const iso = (date: Date) => date.toISOString().slice(0, 10)
+const addDays = (date: string, days: number) => iso(new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000))
+const dayName = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}${h < 12 ? 'am' : 'pm'}` }
+const town = (name: string) => name.split(',')[0].trim()
+
+const tripSelect = { id: true, title: true, visibility: true, startDate: true, endDate: true, durationDays: true, userId: true,
+  destinations: { orderBy: { order: 'asc' as const }, select: { name: true, country: true, lat: true, lng: true } },
+  user: { select: { id: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true } },
+  members: { where: { status: 'joined' }, select: { user: { select: { id: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true } } } } }
+type Trip = NonNullable<Awaited<ReturnType<typeof loadTrip>>>
+const loadTrip = (id: string) => prisma.itinerary.findUnique({ where: { id }, select: tripSelect })
+
+const itemSelect = { name: true, type: true, mealType: true, time: true, dayIndex: true, nights: true, placeId: true, lat: true, lng: true, tags: true, destination: { select: { name: true, country: true } } }
+type Item = { name: string; type: string; mealType: string | null; time: string | null; dayIndex: number | null; nights: number | null; placeId: string | null; lat: number | null; lng: number | null; tags: string[]; destination: { name: string; country: string | null } }
+
+const lastDay = (trip: Trip) => trip.durationDays ?? daysBetween(iso(trip.startDate), iso(trip.endDate)) + 1
+const tripLink = (trip: Trip, origin: string) => `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`
+const stopOf = (item: Item): Stop | null => item.placeId ? { placeId: item.placeId } : item.lat != null && item.lng != null ? { lat: item.lat, lng: item.lng } : null
+const isDinner = (item: Item) => item.type === 'food_drink' && (item.mealType === 'dinner' || (!!item.time && item.time >= '17:00'))
+
+// Where they sleep the night before a day (or check in that day): for travel times and the town.
+function hotelFor(items: Item[], day: number) {
+  const hotels = items.filter(item => item.type === 'hotel' && item.dayIndex != null)
+  const covers = (item: Item, night: number) => item.dayIndex! <= night && night < item.dayIndex! + Math.max(item.nights ?? 1, 1)
+  return hotels.find(item => covers(item, day - 1)) ?? hotels.find(item => covers(item, day)) ?? null
+}
+
+// The day's plan as text lines, with the drive from their hotel to timed places (a few, to keep it quick).
+async function dayPlan(items: Item[], day: number) {
+  const hotel = hotelFor(items, day), from = hotel ? stopOf(hotel) : null
+  const today = items.filter(item => item.dayIndex === day && item.type !== 'hotel' && !item.tags.includes('__option'))
+    .sort((a, b) => (a.time ?? '99') < (b.time ?? '99') ? -1 : 1)
+  let routes = 0
+  const lines = await Promise.all(today.map(async item => {
+    const meal = item.type === 'food_drink' && item.mealType && item.mealType !== 'other' ? `${item.mealType} at ` : ''
+    let line = `${item.time ? `${clock(item.time)} ` : ''}${meal}${item.name}`
+    const to = stopOf(item)
+    if (from && to && item.time && item.type !== 'transport' && routes++ < 4) {
+      const route = await travelTime(from, to, 'DRIVE').catch(() => null)
+      if (route && route.minutes >= 3) line += ` (${route.text} from ${hotel!.name})`
+    }
+    return line
+  }))
+  return { lines, hotel }
+}
+
+// What to send for one trip, kind and local date, or null (nothing to say). Also used to preview (dry runs).
+export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string) {
+  const day = daysBetween(iso(trip.startDate), date) + 1
+  const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id } }, select: itemSelect }) as Item[]
+  const place = (onDay: number) => town(items.find(item => item.dayIndex === onDay && item.type !== 'transport')?.destination.name ?? hotelFor(items, onDay)?.destination.name ?? trip.destinations[0]?.name ?? trip.title)
+  if (kind === 'morning') {
+    if (day < 1 || day > lastDay(trip)) return null
+    const { lines } = await dayPlan(items, day)
+    if (!lines.length) return null
+    const where = place(day)
+    return { title: `Today in ${where}`, body: lines.join('\n'),
+      text: `Good morning! Today in ${where} (day ${day} of ${trip.title}):\n${lines.map(line => `- ${line}`).join('\n')}\n\n${tripLink(trip, origin)}` }
+  }
+  // gap: tomorrow is a full day of the trip (not the last, usually leaving) with no dinner planned.
+  const tomorrow = day + 1
+  if (tomorrow < 2 || tomorrow >= lastDay(trip)) return null
+  if (items.some(item => item.dayIndex === tomorrow && isDinner(item))) return null
+  const where = place(tomorrow), inTrip = new Set(items.map(item => item.name.toLowerCase()))
+  const fresh = (places: Awaited<ReturnType<typeof postedPlaces>>) => places.filter(found => !inTrip.has(found.name.toLowerCase()))
+  let picks = fresh(await postedPlaces(forUserId, where, { friends: true, type: 'food_drink', minRating: 4 }).catch(() => []))
+  if (picks.length < 3) picks = [...picks, ...fresh(await postedPlaces(forUserId, where, { friends: false, type: 'food_drink', minRating: 4 }).catch(() => []))]
+  const seen = new Set<string>()
+  picks = picks.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).filter(found => !seen.has(found.name.toLowerCase()) && seen.add(found.name.toLowerCase())).slice(0, 3)
+  const ideas = await Promise.all(picks.map(async found => {
+    const link = await Promise.race([findBookingLink(found.name, found.where), new Promise<null>(resolve => setTimeout(() => resolve(null), 15_000))]).catch(() => null)
+    return `- ${found.name} (${found.friend} loved it${found.rating ? `, ${found.rating}★` : ''})${link ? `: ${link.url}` : ''}`
+  }))
+  const when = dayName(addDays(date, 1))
+  return { title: `Dinner tomorrow in ${where}`, body: '',
+    text: ideas.length
+      ? `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. A few ideas:\n${ideas.join('\n')}\n\nReply with one and I’ll add it to your trip, or ask me for more ideas.`
+      : `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. Want some ideas? Just reply.` }
+}
+
+// Every trip on now or starting tomorrow, each person on it, each kind whose window it is where the trip is.
+export async function sendTripTexts(origin: string, now = new Date()) {
+  const soon = new Date(now.getTime() + 2 * 86_400_000), lately = new Date(now.getTime() - 2 * 86_400_000)
+  const trips = await prisma.itinerary.findMany({ where: { datesFlexible: false, startDate: { lte: soon }, endDate: { gte: lately } }, take: 300, select: tripSelect })
+  const report = { trips: trips.length, texted: 0, pushed: 0, skipped: 0 }
+  for (const trip of trips) {
+    const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
+      .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person.email))
+    if (!people.length) continue
+    const spot = trip.destinations.find(stop => stop.lat != null && stop.lng != null)
+    const zone = spot ? await timeZoneAt(spot.lat!, spot.lng!) : null
+    if (!zone) { report.skipped++; continue }
+    const local = localNow(zone, now)
+    for (const kind of Object.keys(WINDOW) as Kind[]) {
+      const [from, to] = WINDOW[kind]
+      if (local.hour < from || local.hour >= to) continue
+      for (const person of people) {
+        const texting = !!person.phone && !!person.phoneVerifiedAt
+        const devices = !texting && kind === 'morning' && pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
+        if (!texting && !devices.length) continue
+        // Claimed first, so two runs at once can't both send it.
+        const claimed = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).then(() => true, () => false)
+        if (!claimed) continue
+        const message = await composeTripText(trip, kind, local.date, origin, person.id).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
+        if (!message) { report.skipped++; continue }
+        if (texting && await sendText(person.phone!, message.text)) {
+          report.texted++
+          await noteSentText(person.id, message.text).catch(() => {})
+        } else if (devices.length) {
+          await sendToDevices(devices, JSON.stringify({ aps: { alert: { title: message.title, body: message.body.slice(0, 300) }, sound: 'default' }, url: tripLink(trip, '') }), `trip-${trip.id}-${kind}-${local.date}`)
+          report.pushed++
+        }
+      }
+    }
+  }
+  return report
+}
+
+// A preview for the admin (api/cron/trip-texts?trip=…&date=…&kind=…): what would be sent, without sending.
+export async function previewTripText(tripId: string, kind: Kind, date: string, origin: string) {
+  const trip = await loadTrip(tripId)
+  if (!trip) return null
+  return composeTripText(trip, kind, date, origin, trip.userId)
+}

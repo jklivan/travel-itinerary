@@ -36,6 +36,7 @@ model User {
   questionReplies   FriendQuestionReply[]
   planChats         PlanChat[]
   reminders         Reminder[]
+  tripTextsSent     TripText[]
   feedEvents        FeedEvent[]
   placesSharedFrom  DestItem[]            @relation("PlaceSource")
   tripMemberships   TripMember[]          @relation("TripMemberUser")
@@ -56,6 +57,9 @@ model User {
   // (+16175551234), and that code while it's waiting.
   phone             String?               @unique @db.VarChar(20)
   phoneVerifiedAt   DateTime?
+  // Trip texts (lib/tripTexts): the morning plan and heads-ups before and during a trip. On unless they turn it off
+  // (Settings, or texting "stop trip texts").
+  tripTexts         Boolean               @default(true)
   phoneLinkCode     String?               @unique @db.VarChar(8)
   phoneLinkCodeExpires DateTime?
   oauthCodes        OAuthCode[]
@@ -569,6 +573,21 @@ model Reminder {
 
   @@index([sentAt, sendAt])
   @@index([userId, sentAt])
+}
+
+// A trip text that went out (lib/tripTexts), one per person, trip, kind and day, so none is sent twice: kind is
+// "morning" (the day's plan), "gap" (nothing for dinner tomorrow) or "ahead" (60 or 30 days out); day is the local
+// date it's about.
+model TripText {
+  id        String   @id @default(cuid())
+  userId    String
+  tripId    String
+  kind      String   @db.VarChar(20)
+  day       String   @db.VarChar(10)
+  sentAt    DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tripId, kind, day])
 }
 
 // What someone did that tells the For You feed what they like (lib/feedRanking): a trip shown to them in the feed

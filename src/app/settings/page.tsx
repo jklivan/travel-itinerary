@@ -12,6 +12,8 @@ import ForgetLearned from '@/components/ForgetLearned'
 import AddTravelNote from '@/components/AddTravelNote'
 import { healthFrom, learnedFrom, memoryOn } from '@/lib/travelerMemory'
 import MemorySwitch from '@/components/MemorySwitch'
+import TripTextsSwitch from '@/components/TripTextsSwitch'
+import { tripTextsAllowed } from '@/lib/tripTexts'
 import { ChevronRight, Mail, Sparkles } from 'lucide-react'
 import { inboxAddress } from '@/lib/inbox'
 import TextPostcard from '@/components/TextPostcard'
@@ -23,7 +25,7 @@ export default async function SettingsPage() {
   if (!session?.user?.id) redirect('/login')
   // AI assistants connected to this account (their keys still work): Muse, ChatGPT, Claude…
   const connected = await prisma.oAuthClient.findMany({ where: { tokens: { some: { userId: session.user.id, kind: 'refresh', revokedAt: null, expiresAt: { gt: new Date() } } } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } })
-  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true, phone: true } })
+  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true, phone: true, tripTexts: true } })
   // What the AI planner has picked up about them in chats (lib/travelerMemory).
   const learned = learnedFrom(me?.bestVacation), health = healthFrom(me?.bestVacation), remembering = memoryOn(me?.bestVacation)
   const blocked = await prisma.block.findMany({ where: { blockerId: session.user.id }, orderBy: { createdAt: 'desc' }, select: { blocked: { select: { id: true, name: true, image: true } } } })
@@ -54,6 +56,11 @@ export default async function SettingsPage() {
       </div>
       {!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase() && <AppsFlyerTestId />}
       {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} admin={!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()} />}
+      {tripTextsAllowed(me?.email) && <section className="panel mt-6 p-5" aria-labelledby="trip-texts-heading">
+        <h2 id="trip-texts-heading" className="type-label text-ink">Trip texts</h2>
+        <p className="mt-0.5 text-sm text-brown">During a trip, Postcard sends your plan each morning and a heads-up the afternoon before a day with no dinner planned, with ideas from your friends. By text if you’ve linked your phone, otherwise as a notification.</p>
+        <div className="mt-3 flex items-center justify-between gap-3"><span className="text-sm text-ink">Send me trip texts</span><TripTextsSwitch on={me?.tripTexts ?? true} /></div>
+      </section>}
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">
         <h2 id="learned-heading" className="type-label text-ink">What Postcard knows about you</h2>
         <p className="mt-0.5 text-sm text-brown">Things you’ve told the AI planner about how you travel. It uses them in every chat, so you don’t have to say them again. Health details, like an allergy, are only kept when you ask it to and tap Save (<Link href="/privacy/health-data" className="underline">how we handle health information</Link>).</p>
