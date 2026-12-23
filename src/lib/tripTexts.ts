@@ -15,7 +15,7 @@ import { geocode } from '@/lib/geocode'
 // As a notification when they have the app (Josh 12/23: pop-ups, not texts); otherwise by text if their phone is linked,
 // where the gap text carries booking links and a reply goes to the texting planner, which can add one.
 // Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded (TripText) so it goes once. For testers
-// while it's new: ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS; TRIP_TEXTS_OPEN=1 is everyone. Anyone can
+// while it's new: ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS (emails or account ids); TRIP_TEXTS_OPEN=1 is everyone. Anyone can
 // turn them off in Settings or by texting "stop trip texts".
 
 const log = (...parts: unknown[]) => console.log('[trip-texts]', ...parts)
@@ -23,11 +23,11 @@ type Kind = 'morning' | 'gap'
 // The local hours each is sent in (it's sent at the first run inside them).
 const WINDOW: Record<Kind, [number, number]> = { morning: [8, 11], gap: [15, 19] }
 
-export function tripTextsAllowed(email: string | null | undefined) {
+export function tripTextsAllowed(person: { id: string; email: string | null } | null | undefined) {
   if (process.env.TRIP_TEXTS_OPEN === '1') return true
-  if (!email) return false
+  if (!person) return false
   const testers = [process.env.ADMIN_EMAIL ?? '', ...(process.env.TRIP_TEXTS_TESTERS ?? '').split(',')].map(value => value.trim().toLowerCase()).filter(Boolean)
-  return testers.includes(email.toLowerCase())
+  return testers.includes(person.id.toLowerCase()) || (!!person.email && testers.includes(person.email.toLowerCase()))
 }
 
 // The time zone at a place (Open-Meteo, no key needed), remembered while the server runs.
@@ -151,7 +151,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
   const report = { trips: trips.length, texted: 0, pushed: 0, skipped: 0 }
   for (const trip of trips) {
     const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
-      .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person.email))
+      .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person))
     if (!people.length) continue
     const zone = await tripZone(trip)
     if (!zone) { report.skipped++; log('no time zone', trip.id, JSON.stringify(trip.destinations.map(stop => stop.name))); continue }
