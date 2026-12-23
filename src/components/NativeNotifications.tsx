@@ -69,6 +69,9 @@ export default function NativeNotifications({ children }: { children: React.Reac
       }))
       await add(PushNotifications.addListener('pushNotificationActionPerformed', async event => {
         const id = event.notification.data?.notificationId
+        // Trip updates (lib/tripTexts) have no notification id, only the page to open.
+        const url = event.notification.data?.url
+        if (active && typeof id !== 'string' && typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')) return void window.location.assign(url)
         if (!active || typeof id !== 'string') return
         const form = new FormData()
         form.set('id', id)
