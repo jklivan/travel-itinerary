@@ -6,6 +6,7 @@ import { postedPlaces } from '@/lib/planner/tools/places'
 import { findBookingLink } from '@/lib/bookingLink'
 import { noteSentText } from '@/lib/textPostcard'
 import { daysBetween } from '@/lib/placeDates'
+import { geocode } from '@/lib/geocode'
 
 // Trip texts (#304, Jen 12/21): Postcard texting people about their own trip without being asked.
 // - morning: each day of a trip, about 8am where they are, that day's plan ("12:30pm lunch at Sam's, 15 min from the
@@ -37,6 +38,20 @@ async function timeZoneAt(lat: number, lng: number) {
     .then(response => response.ok ? response.json() as Promise<{ timezone?: string }> : null).then(body => body?.timezone ?? null).catch(() => null)
   zones.set(key, zone)
   return zone
+}
+
+// Where the trip is, for its time zone: a stop's position, else a place in it, else the stop's name looked up (a stop
+// added without a map position).
+async function tripZone(trip: Trip) {
+  const spot = trip.destinations.find(stop => stop.lat != null && stop.lng != null)
+  if (spot) return timeZoneAt(spot.lat!, spot.lng!)
+  const item = await prisma.destItem.findFirst({ where: { destination: { itineraryId: trip.id }, lat: { not: null }, lng: { not: null }, type: { not: 'transport' } }, select: { lat: true, lng: true } })
+  if (item) return timeZoneAt(item.lat!, item.lng!)
+  for (const stop of trip.destinations.filter(stop => stop.name !== 'Destination to decide').slice(0, 2)) {
+    const point = await geocode([stop.name, stop.country].filter(Boolean).join(', ')).catch(() => null)
+    if (point) return timeZoneAt(point.lat, point.lng)
+  }
+  return null
 }
 
 // The date and hour now in a time zone.
@@ -135,9 +150,8 @@ export async function sendTripTexts(origin: string, now = new Date()) {
     const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
       .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person.email))
     if (!people.length) continue
-    const spot = trip.destinations.find(stop => stop.lat != null && stop.lng != null)
-    const zone = spot ? await timeZoneAt(spot.lat!, spot.lng!) : null
-    if (!zone) { report.skipped++; continue }
+    const zone = await tripZone(trip)
+    if (!zone) { report.skipped++; log('no time zone', trip.id, JSON.stringify(trip.destinations.map(stop => stop.name))); continue }
     const local = localNow(zone, now)
     for (const kind of Object.keys(WINDOW) as Kind[]) {
       const [from, to] = WINDOW[kind]
