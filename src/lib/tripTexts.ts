@@ -211,6 +211,25 @@ export async function sendTripTexts(origin: string, now = new Date()) {
   return report
 }
 
+// For the admin (api/cron/trip-texts?trips=1): every trip with dates from 3 days ago to 3 weeks ahead, who's on it, and
+// who would get updates (and how), so testers can be picked and gaps spotted.
+export async function tripsAroundNow(now = new Date()) {
+  const trips = await prisma.itinerary.findMany({ where: { startDate: { lte: new Date(now.getTime() + 21 * 86_400_000) }, endDate: { gte: new Date(now.getTime() - 3 * 86_400_000) } },
+    orderBy: { startDate: 'asc' }, take: 300,
+    select: { ...tripSelect, datesFlexible: true,
+      user: { select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true, _count: { select: { pushDevices: true } } } },
+      members: { select: { status: true, user: { select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true, _count: { select: { pushDevices: true } } } } } } } })
+  const places = await prisma.destItem.groupBy({ by: ['destinationId'], where: { destination: { itineraryId: { in: trips.map(trip => trip.id) } } }, _count: true })
+  const stops = await prisma.destination.findMany({ where: { itineraryId: { in: trips.map(trip => trip.id) } }, select: { id: true, itineraryId: true } })
+  type Person = { id: string; name: string | null; email: string | null; phone: string | null; phoneVerifiedAt: Date | null; tripTexts: boolean; _count: { pushDevices: number } }
+  const who = (person: Person, status: string) => ({ name: person.name, id: person.id, status,
+    updates: !tripTextsAllowed(person) ? 'not a tester' : !person.tripTexts ? 'turned off' : person._count.pushDevices ? 'notification' : person.phone && person.phoneVerifiedAt ? 'text' : 'no app or phone' })
+  return trips.map(trip => ({ id: trip.id, title: trip.title, dates: `${iso(trip.startDate)} to ${iso(trip.endDate)}`, flexibleDates: trip.datesFlexible,
+    where: trip.destinations.map(stop => stop.name).join(' · '), visibility: trip.visibility,
+    places: places.filter(group => stops.some(stop => stop.id === group.destinationId && stop.itineraryId === trip.id)).reduce((sum, group) => sum + group._count, 0),
+    people: [who(trip.user, 'started it'), ...trip.members.flatMap(member => member.user ? [who(member.user, member.status)] : [])] }))
+}
+
 // A preview for the admin (api/cron/trip-texts?trip=…&date=…&kind=…): what would be sent, without sending.
 export async function previewTripText(tripId: string, kind: Kind, date: string, origin: string) {
   const trip = await loadTrip(tripId)
