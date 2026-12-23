@@ -10,9 +10,10 @@ import { geocode } from '@/lib/geocode'
 
 // Trip texts (#304, Jen 12/21): Postcard texting people about their own trip without being asked.
 // - morning: each day of a trip, about 8am where they are, that day's plan ("12:30pm lunch at Sam's, 15 min from the
-//   Viceroy"). By text if their phone is linked, else a push notification to the app.
-// - gap: the afternoon before a day with no dinner planned, a few places friends loved, with booking links. Text only:
-//   their reply goes to the texting planner, which can add one.
+//   Viceroy").
+// - gap: the afternoon before a day with no dinner planned, a few places friends loved.
+// As a notification when they have the app (Josh 12/23: pop-ups, not texts); otherwise by text if their phone is linked,
+// where the gap text carries booking links and a reply goes to the texting planner, which can add one.
 // Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded (TripText) so it goes once. For testers
 // while it's new: ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS; TRIP_TEXTS_OPEN=1 is everyone. Anyone can
 // turn them off in Settings or by texting "stop trip texts".
@@ -108,7 +109,7 @@ async function dayPlan(items: Item[], day: number) {
 }
 
 // What to send for one trip, kind and local date, or null (nothing to say). Also used to preview (dry runs).
-export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string) {
+export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string, links = true) {
   const day = daysBetween(iso(trip.startDate), date) + 1
   const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id } }, select: itemSelect }) as Item[]
   const place = (onDay: number) => town(items.find(item => item.dayIndex === onDay && item.type !== 'transport')?.destination.name ?? hotelFor(items, onDay)?.destination.name ?? trip.destinations[0]?.name ?? trip.title)
@@ -131,11 +132,13 @@ export async function composeTripText(trip: Trip, kind: Kind, date: string, orig
   const seen = new Set<string>()
   picks = picks.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).filter(found => !seen.has(found.name.toLowerCase()) && seen.add(found.name.toLowerCase())).slice(0, 3)
   const ideas = await Promise.all(picks.map(async found => {
-    const link = await Promise.race([findBookingLink(found.name, found.where), new Promise<null>(resolve => setTimeout(() => resolve(null), 15_000))]).catch(() => null)
+    const link = !links ? null : await Promise.race([findBookingLink(found.name, found.where), new Promise<null>(resolve => setTimeout(() => resolve(null), 15_000))]).catch(() => null)
     return `- ${found.name} (${found.friend} loved it${found.rating ? `, ${found.rating}★` : ''})${link ? `: ${link.url}` : ''}`
   }))
   const when = dayName(addDays(date, 1))
-  return { title: `Dinner tomorrow in ${where}`, body: '',
+  const loved = picks.map(found => `${found.name} (${found.friend}${found.rating ? `, ${found.rating}★` : ''})`)
+  return { title: `Dinner tomorrow in ${where}?`,
+    body: loved.length ? `Nothing’s planned for ${when}. Loved by people you know: ${loved.join(', ')}.` : `Nothing’s planned for ${when}. Tap for ideas.`,
     text: ideas.length
       ? `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. A few ideas:\n${ideas.join('\n')}\n\nReply with one and I’ll add it to your trip, or ask me for more ideas.`
       : `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. Want some ideas? Just reply.` }
@@ -157,13 +160,13 @@ export async function sendTripTexts(origin: string, now = new Date()) {
       const [from, to] = WINDOW[kind]
       if (local.hour < from || local.hour >= to) continue
       for (const person of people) {
-        const texting = !!person.phone && !!person.phoneVerifiedAt
-        const devices = !texting && kind === 'morning' && pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
+        const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
+        const texting = !devices.length && !!person.phone && !!person.phoneVerifiedAt
         if (!texting && !devices.length) continue
         // Claimed first, so two runs at once can't both send it.
         const claimed = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).then(() => true, () => false)
         if (!claimed) continue
-        const message = await composeTripText(trip, kind, local.date, origin, person.id).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
+        const message = await composeTripText(trip, kind, local.date, origin, person.id, texting).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
         if (!message) { report.skipped++; continue }
         if (texting && await sendText(person.phone!, message.text)) {
           report.texted++
