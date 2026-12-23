@@ -13,11 +13,11 @@ import { geocode } from '@/lib/geocode'
 //   Viceroy"), then the places from the day before they haven't rated yet ("How was yesterday?"); the morning after
 //   the trip, just that.
 // - gap: the afternoon before a day with no dinner planned, a few places friends loved.
-// As a notification when they have the app (Josh 12/23: pop-ups, not texts); otherwise by text if their phone is linked,
-// where the gap text carries booking links and a reply goes to the texting planner, which can add one.
-// Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded (TripText) so it goes once. For testers
-// while it's new: ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS (emails or account ids); TRIP_TEXTS_OPEN=1 is everyone. Anyone can
-// turn them off in Settings or by texting "stop trip texts".
+// Everyone on a trip with something in it (Josh 12/23), as a notification when they have the app. Testers without the
+// app get a text instead if their phone is linked (the gap text carries booking links and a reply goes to the texting
+// planner, which can add one): ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS (emails or account ids);
+// TRIP_TEXTS_OPEN=1 texts everyone. Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded
+// (TripText) so it goes once. Anyone can turn them off in Settings or by texting "stop trip texts".
 
 const log = (...parts: unknown[]) => console.log('[trip-texts]', ...parts)
 type Kind = 'morning' | 'gap'
@@ -128,6 +128,8 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.s
 export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string, links = true) {
   const day = daysBetween(iso(trip.startDate), date) + 1
   const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id } }, select: itemSelect }) as Item[]
+  // Nothing in the trip yet (a plan with only dates): nothing to say.
+  if (!items.some(item => item.type !== 'transport')) return null
   const place = (onDay: number) => town(items.find(item => item.dayIndex === onDay && item.type !== 'transport')?.destination.name ?? hotelFor(items, onDay)?.destination.name ?? trip.destinations[0]?.name ?? trip.title)
   if (kind === 'morning') {
     const end = lastDay(trip)
@@ -189,7 +191,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
   trips.sort((a, b) => joined(b) - joined(a) || placesIn(b) - placesIn(a))
   for (const trip of trips) {
     const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
-      .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person))
+      .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts)
     if (!people.length) continue
     const zone = await tripZone(trip)
     if (!zone) { report.skipped++; log('no time zone', trip.id, JSON.stringify(trip.destinations.map(stop => stop.name))); continue }
@@ -199,7 +201,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
       if (local.hour < from || local.hour >= to) continue
       for (const person of people) {
         const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
-        const texting = !devices.length && !!person.phone && !!person.phoneVerifiedAt
+        const texting = !devices.length && !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person)
         if (!texting && !devices.length) continue
         if (await prisma.tripText.findFirst({ where: { userId: person.id, kind, day: local.date, tripId: { not: trip.id } }, select: { id: true } })) continue
         // Claimed first, so two runs at once can't both send it.
@@ -233,7 +235,7 @@ export async function tripsAroundNow(now = new Date()) {
   const stops = await prisma.destination.findMany({ where: { itineraryId: { in: trips.map(trip => trip.id) } }, select: { id: true, itineraryId: true } })
   type Person = { id: string; name: string | null; email: string | null; phone: string | null; phoneVerifiedAt: Date | null; tripTexts: boolean; _count: { pushDevices: number } }
   const who = (person: Person, status: string) => ({ name: person.name, id: person.id, status,
-    updates: !tripTextsAllowed(person) ? 'not a tester' : !person.tripTexts ? 'turned off' : person._count.pushDevices ? 'notification' : person.phone && person.phoneVerifiedAt ? 'text' : 'no app or phone' })
+    updates: !person.tripTexts ? 'turned off' : person._count.pushDevices ? 'notification' : person.phone && person.phoneVerifiedAt && tripTextsAllowed(person) ? 'text' : 'nothing (no app)' })
   return trips.map(trip => ({ id: trip.id, title: trip.title, dates: `${iso(trip.startDate)} to ${iso(trip.endDate)}`, flexibleDates: trip.datesFlexible,
     where: trip.destinations.map(stop => stop.name).join(' · '), visibility: trip.visibility,
     places: places.filter(group => stops.some(stop => stop.id === group.destinationId && stop.itineraryId === trip.id)).reduce((sum, group) => sum + group._count, 0),

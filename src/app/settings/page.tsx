@@ -56,11 +56,11 @@ export default async function SettingsPage() {
       </div>
       {!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase() && <AppsFlyerTestId />}
       {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} admin={!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()} />}
-      {tripTextsAllowed(me && { id: session.user.id, email: me.email }) && <section className="panel mt-6 p-5" aria-labelledby="trip-texts-heading">
+      <section className="panel mt-6 p-5" aria-labelledby="trip-texts-heading">
         <h2 id="trip-texts-heading" className="type-label text-ink">Trip updates</h2>
-        <p className="mt-0.5 text-sm text-brown">During a trip, Postcard sends your plan each morning and a heads-up the afternoon before a day with no dinner planned, with ideas from your friends. As a notification on your phone if you have the app, otherwise by text.</p>
+        <p className="mt-0.5 text-sm text-brown">During a trip, Postcard sends your plan each morning and a heads-up the afternoon before a day with no dinner planned, with ideas from your friends. As a notification on your phone{tripTextsAllowed(me && { id: session.user.id, email: me.email }) ? ', or by text if you don’t have the app' : ' if you have the Postcard app'}.</p>
         <div className="mt-3 flex items-center justify-between gap-3"><span className="text-sm text-ink">Send me trip updates</span><TripTextsSwitch on={me?.tripTexts ?? true} /></div>
-      </section>}
+      </section>
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">
         <h2 id="learned-heading" className="type-label text-ink">What Postcard knows about you</h2>
         <p className="mt-0.5 text-sm text-brown">Things you’ve told the AI planner about how you travel. It uses them in every chat, so you don’t have to say them again. Health details, like an allergy, are only kept when you ask it to and tap Save (<Link href="/privacy/health-data" className="underline">how we handle health information</Link>).</p>
