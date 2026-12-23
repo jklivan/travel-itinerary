@@ -179,6 +179,14 @@ export async function sendTripTexts(origin: string, now = new Date()) {
   const soon = new Date(now.getTime() + 2 * 86_400_000), lately = new Date(now.getTime() - 2 * 86_400_000)
   const trips = await prisma.itinerary.findMany({ where: { datesFlexible: false, startDate: { lte: soon }, endDate: { gte: lately } }, take: 300, select: tripSelect })
   const report = { trips: trips.length, texted: 0, pushed: 0, skipped: 0 }
+  // One of each a day per person, even on trips that overlap (Derek on the family trip and his own copy of it): the trip
+  // planned together goes first, then the one with more places.
+  const joined = (trip: Trip) => trip.members.filter(member => member.user).length
+  const placeCounts = new Map((await prisma.destItem.groupBy({ by: ['destinationId'], where: { destination: { itineraryId: { in: trips.map(trip => trip.id) } } }, _count: true })).map(group => [group.destinationId, group._count]))
+  const stopsOf = new Map<string, string[]>()
+  for (const stop of await prisma.destination.findMany({ where: { itineraryId: { in: trips.map(trip => trip.id) } }, select: { id: true, itineraryId: true } })) stopsOf.set(stop.itineraryId, [...(stopsOf.get(stop.itineraryId) ?? []), stop.id])
+  const placesIn = (trip: Trip) => (stopsOf.get(trip.id) ?? []).reduce((sum, id) => sum + (placeCounts.get(id) ?? 0), 0)
+  trips.sort((a, b) => joined(b) - joined(a) || placesIn(b) - placesIn(a))
   for (const trip of trips) {
     const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
       .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts && tripTextsAllowed(person))
@@ -193,11 +201,13 @@ export async function sendTripTexts(origin: string, now = new Date()) {
         const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
         const texting = !devices.length && !!person.phone && !!person.phoneVerifiedAt
         if (!texting && !devices.length) continue
+        if (await prisma.tripText.findFirst({ where: { userId: person.id, kind, day: local.date, tripId: { not: trip.id } }, select: { id: true } })) continue
         // Claimed first, so two runs at once can't both send it.
-        const claimed = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).then(() => true, () => false)
-        if (!claimed) continue
+        const claim = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).catch(() => null)
+        if (!claim) continue
         const message = await composeTripText(trip, kind, local.date, origin, person.id, texting).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
-        if (!message) { report.skipped++; continue }
+        // Nothing to say on this trip: let go, so another trip they're on can send today's.
+        if (!message) { report.skipped++; await prisma.tripText.delete({ where: { id: claim.id } }).catch(() => {}); continue }
         if (texting && await sendText(person.phone!, message.text)) {
           report.texted++
           await noteSentText(person.id, message.text).catch(() => {})
