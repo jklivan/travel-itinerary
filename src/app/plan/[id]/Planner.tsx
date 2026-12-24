@@ -184,6 +184,17 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
   }, [])
   // A just-made trip opens on its import box (NewPlanForm), scrolled to it.
   useEffect(() => { if (firstImport) setTimeout(() => document.getElementById('plan-import-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }, [firstImport])
+  // On the trip now (by the phone's date): opens on today's day, the days before it above (Derek's family, 12/24). Not
+  // when a link points somewhere on the page (#place-… from a trip update).
+  useEffect(() => {
+    if (!trip.start || !trip.end || window.location.hash || firstImport) return
+    const day = daysBetween(trip.start, new Date().toLocaleDateString('en-CA')) + 1
+    if (day < 1 || day > daysBetween(trip.start, trip.end) + 1) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab('itinerary')
+    setTimeout(() => document.getElementById(`day-${day}`)?.scrollIntoView({ block: 'start' }), 50)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trip.id])
   // An empty plan, with nothing open yet: point at Import.
   const nudgeImport = !places.length && !importing && !adding && !sortingPhotos
   // The circles stay pinned while you scroll, but what they open sits under them at the top of the page. Scrolled
@@ -370,7 +381,7 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
         {askingStart && <StartDateForm tripId={trip.id} initial={trip.start} onDone={() => setAskingStart(false)} />}
         {/* Every day is one drag area: press and hold a place to move it within its day or onto another. */}
         <DayDragArea tripId={trip.id} days={Object.fromEntries(shownDays.map(day => [day, placesOn(day).map(place => place.id)]))} name={id => places.find(place => place.id === id)?.name ?? 'This place'} label={dayName} overlay={id => { const place = places.find(other => other.id === id); return place ? renderDayPlace(place) : null }}>
-        {shownDays.map(day => { const dayPlaces = placesOn(day); const stay = stayOn(day, trip.destinations, ranges); const dayLocation = stay.destination ?? [...new Set(dayPlaces.map(p => p.destinationName))].filter(name => name !== 'Destination to decide').join(' · '); return <section key={day} className="mb-6"><h2 className={styles.dayHeading}>{dayName(day)}{showDates && <span className="font-sans text-sm text-muted">Day {day}</span>}{dayLocation && <span className="font-sans text-sm text-muted">{dayLocation}</span>}{day === 1 && <button type="button" onClick={() => setAskingStart(value => !value)} aria-expanded={askingStart} aria-label={trip.start ? 'Change the trip’s dates' : 'Choose the trip’s dates'} title={trip.start ? 'Change dates' : 'Choose dates'} className="btn-icon ml-auto self-center"><CalendarDays size={18} /></button>}</h2>{stay.hotel && <p className="mb-3 flex items-center gap-1.5 text-sm text-link"><Hotel size={16} />Staying at {stay.hotel}</p>}{!been && <SortDay tripId={trip.id} places={dayPlaces} day={day} lastDay={maxDay} />}{/* Places are added from the one Add a place at the top, which asks for the day. */}<SortableDay day={day} places={dayPlaces} render={renderDayPlace} empty={<p className="mb-1 text-sm text-muted">Nothing planned yet</p>} />
+        {shownDays.map(day => { const dayPlaces = placesOn(day); const stay = stayOn(day, trip.destinations, ranges); const dayLocation = stay.destination ?? [...new Set(dayPlaces.map(p => p.destinationName))].filter(name => name !== 'Destination to decide').join(' · '); return <section key={day} id={`day-${day}`} className="mb-6 scroll-mt-24"><h2 className={styles.dayHeading}>{dayName(day)}{showDates && <span className="font-sans text-sm text-muted">Day {day}</span>}{dayLocation && <span className="font-sans text-sm text-muted">{dayLocation}</span>}{day === 1 && <button type="button" onClick={() => setAskingStart(value => !value)} aria-expanded={askingStart} aria-label={trip.start ? 'Change the trip’s dates' : 'Choose the trip’s dates'} title={trip.start ? 'Change dates' : 'Choose dates'} className="btn-icon ml-auto self-center"><CalendarDays size={18} /></button>}</h2>{stay.hotel && <p className="mb-3 flex items-center gap-1.5 text-sm text-link"><Hotel size={16} />Staying at {stay.hotel}</p>}{!been && <SortDay tripId={trip.id} places={dayPlaces} day={day} lastDay={maxDay} />}{/* Places are added from the one Add a place at the top, which asks for the day. */}<SortableDay day={day} places={dayPlaces} render={renderDayPlace} empty={<p className="mb-1 text-sm text-muted">Nothing planned yet</p>} />
           {!!trip.durationDays && trip.durationDays > 1 && <DeleteDay tripId={trip.id} day={day} places={dayPlaces.length} />}</section> })}
         </DayDragArea>
         {!!trip.durationDays && <AddDay tripId={trip.id} days={trip.durationDays} />}

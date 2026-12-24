@@ -1,4 +1,6 @@
 import AskForRating from '@/components/AskForRating'
+import TodayOnTrip from '@/components/TodayOnTrip'
+import { tripsOnNow } from '@/lib/todayOnTrip'
 import { prisma } from '@/lib/prisma'
 import { notBlocked } from '@/lib/blocks'
 import { auth } from '@/auth'
@@ -35,6 +37,8 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
   const userId = session?.user?.id ?? null
   // Signed out: the welcome screen instead of the feed.
   if (!userId) return <WelcomeScreen />
+  // On a trip today: its plan over the feed (components/TodayOnTrip). Started now, awaited below.
+  const onNow = searchQuery ? Promise.resolve([]) : tripsOnNow(userId).catch(() => [])
 
   const [itineraries, bucketIds] = await Promise.all([
     prisma.itinerary.findMany({
@@ -109,9 +113,11 @@ async function FeedResults({ searchQuery, feed, posted }: { searchQuery: string;
     return [id, { likedBy: liker, comment: pick ? { userId: pick.userId, name: pick.user.name, text: pick.content.split('\n')[0].slice(0, 200) } : null }]
   }))
 
+  const tripsToday = await onNow
   return (
     <div className="max-w-xl mx-auto px-4 py-3 sm:px-8 sm:py-5">
       <h1 className="sr-only">{feed === 'following' ? 'Trips from people you follow' : 'Trips for you'}</h1>
+      {tripsToday.length > 0 && <TodayOnTrip trips={tripsToday} />}
       {!searchQuery && <nav aria-label="Feed" className="tabs mb-4">
         <Link href="/" aria-current={feed === 'for-you' ? 'page' : undefined} className="tab">For You</Link>
         <Link href="/?feed=following" aria-current={feed === 'following' ? 'page' : undefined} className="tab">Following</Link>
