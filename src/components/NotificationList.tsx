@@ -3,14 +3,14 @@ import { hiddenAccountsFor } from '@/lib/hiddenAccounts'
 import { Heart, MessageCircle, Plane, UserPlus } from 'lucide-react'
 import { openNotification } from '@/actions/notifications'
 import FollowBackButton from '@/components/FollowBackButton'
-import { notificationText, forumNotificationWhere, forumReplyNotificationWhere } from '@/lib/notificationText'
+import { notificationText, forumNotificationWhere, forumReplyNotificationWhere, groupTripNotificationWhere } from '@/lib/notificationText'
 
 // Which notifications someone can see. Alerts (on Profile) leave out private messages and replies to your
 // questions, which have their own badge on Messages.
 export function notificationWhere(userId: string, alertsOnly = false) {
   const kinds = alertsOnly
-    ? [forumNotificationWhere(userId), { kind: 'follow' }, { kind: { notIn: ['message', 'forum', 'forum_reply'] }, itinerary: { visibility: { not: 'draft' } } }]
-    : [forumReplyNotificationWhere(userId), forumNotificationWhere(userId), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }]
+    ? [forumNotificationWhere(userId), { kind: 'follow' }, { kind: { notIn: ['message', 'forum', 'forum_reply'] }, itinerary: { visibility: { not: 'draft' } } }, groupTripNotificationWhere(userId)]
+    : [forumReplyNotificationWhere(userId), forumNotificationWhere(userId), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }, groupTripNotificationWhere(userId)]
   return { recipientId: userId, OR: kinds }
 }
 

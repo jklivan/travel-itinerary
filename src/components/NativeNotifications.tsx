@@ -155,6 +155,7 @@ const MOMENTS = {
   followed: 'Hear when they post a trip, and when people follow you.',
   messaged: 'Hear when they reply.',
   asked: 'Hear when friends answer.',
+  trip: 'Hear about your trip: today’s plan each morning, and when someone writes in the trip chat.',
 }
 export type NotificationMoment = keyof typeof MOMENTS
 const GENERAL = 'Hear when friends post a trip, message you or reply to you.'

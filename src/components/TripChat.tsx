@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MessageCircle, Send } from 'lucide-react'
 import UserAvatar from './UserAvatar'
+import { askForNotifications } from './NativeNotifications'
 import { markTripChatRead, sendTripMessage, tripMessages, type TripChatMessage } from '@/actions/tripChat'
 
 // A group trip's chat (#116), at the bottom of the plan: only the people on the trip see it. New messages appear
@@ -45,6 +46,8 @@ export default function TripChat({ tripId, viewerId }: { tripId: string; viewerI
       const message = result.message
       latest.current = message.at
       setMessages(current => [...(current ?? []), message]); setDraft('')
+      // To hear the replies (iPhones start notifications quiet: no banner).
+      askForNotifications('trip')
     } catch { setError('Could not send. Please try again.') } finally { setSending(false) }
   }
 

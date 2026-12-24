@@ -35,6 +35,13 @@ export function notificationPath(itineraryId: string | null, kind: string, actor
   return `/itinerary/${encodeURIComponent(itineraryId)}${guest}${kind === 'comment' ? '#comments' : ''}`
 }
 
+// A trip planned together is private while it's planned, but the people on it hear about it: an invite, someone
+// joining, the trip chat (Justin got no alert for Jen's chat message, 12/24).
+export const GROUP_TRIP_KINDS = ['trip_invite', 'trip_joined', 'trip_chat']
+export function groupTripNotificationWhere(userId: string) {
+  return { kind: { in: GROUP_TRIP_KINDS }, itinerary: { OR: [{ userId }, { members: { some: { userId, status: { in: ['invited', 'joined'] } } } }] } }
+}
+
 export function forumNotificationWhere(userId: string) {
   return { kind: 'forum', question: { author: { following: { some: { followingId: userId, status: 'accepted' } } } } }
 }

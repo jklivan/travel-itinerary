@@ -6,13 +6,13 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { pushConfigured, sendToDevices } from '@/lib/push'
-import { notificationPath, forumNotificationWhere, forumReplyNotificationWhere } from '@/lib/notificationText'
+import { notificationPath, forumNotificationWhere, forumReplyNotificationWhere, groupTripNotificationWhere } from '@/lib/notificationText'
 
 export async function notificationStatus() {
   const session = await auth()
   if (!session?.user?.id) return { unread: 0, unreadMessages: 0, unreadAlerts: 0, pushReady: false }
   const [unread, unreadMessages] = await Promise.all([
-    prisma.notification.count({ where: { recipientId: session.user.id, readAt: null, OR: [forumReplyNotificationWhere(session.user.id), forumNotificationWhere(session.user.id), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }] } }),
+    prisma.notification.count({ where: { recipientId: session.user.id, readAt: null, OR: [forumReplyNotificationWhere(session.user.id), forumNotificationWhere(session.user.id), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }, groupTripNotificationWhere(session.user.id)] } }),
     prisma.notification.count({ where: { recipientId: session.user.id, readAt: null, OR: [{ kind: 'message', messageId: { not: null } }, forumReplyNotificationWhere(session.user.id)] } }),
   ])
   // Alerts (shown on Profile, red dot on the profile icon) are everything except messages and replies to your questions.
@@ -56,7 +56,7 @@ export async function openNotification(form: FormData) {
   if (!session?.user?.id) redirect('/login')
   const id = form.get('id')
   if (typeof id !== 'string') return
-  const notification = await prisma.notification.findFirst({ where: { id, recipientId: session.user.id, OR: [forumReplyNotificationWhere(session.user.id), forumNotificationWhere(session.user.id), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }] }, include: { message: { select: { itineraryId: true } } } })
+  const notification = await prisma.notification.findFirst({ where: { id, recipientId: session.user.id, OR: [forumReplyNotificationWhere(session.user.id), forumNotificationWhere(session.user.id), { kind: 'message', messageId: { not: null } }, { kind: 'follow' }, { itinerary: { visibility: { not: 'draft' } } }, groupTripNotificationWhere(session.user.id)] }, include: { message: { select: { itineraryId: true } } } })
   if (!notification) return
   await prisma.notification.updateMany({ where: { id, recipientId: session.user.id }, data: { readAt: new Date() } })
   revalidatePath('/notifications')
