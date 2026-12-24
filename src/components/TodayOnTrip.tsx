@@ -86,7 +86,11 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  // Once, on opening the app: a rating saved from here refreshes the page (and these trips), which mustn't close it.
+  const started = useRef(false)
   useEffect(() => {
+    if (started.current) return
+    started.current = true
     const found = pickToday(trips)
     if (!found) return
     const key = `today-on-trip:${found.trip.id}:${found.date}`
