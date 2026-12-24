@@ -42,7 +42,8 @@ export default function TextPostcardPrompt() {
     const { closes, last } = seen()
     if (!preview && (closes >= TIMES || (closes > 0 && Date.now() - last < WEEK))) return
     let live = true
-    const timer = setTimeout(() => void textPromptInfo(preview).then(found => { if (live && found) setInfo(found) }).catch(() => {}), 1200)
+    // Not over another pop-up (today's plan on a trip, components/TodayOnTrip): it waits for another visit.
+    const timer = setTimeout(() => { if (!preview && document.querySelector('dialog[open]')) return; void textPromptInfo(preview).then(found => { if (live && found) setInfo(found) }).catch(() => {}) }, 1200)
     return () => { live = false; clearTimeout(timer) }
   }, [pathname, preview])
 
