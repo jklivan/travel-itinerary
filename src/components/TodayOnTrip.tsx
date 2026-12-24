@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, BedDouble, Check, Coffee, Compass, IceCreamCone, MapPin, Utensils, UtensilsCrossed, Wine, X } from 'lucide-react'
 import { StarPicker } from '@/components/ui/Stars'
+import CardPlacePhoto from '@/components/CardPlacePhoto'
 import { updatePlace } from '@/actions/placeQuickEdit'
 import { askForNotifications } from '@/components/NativeNotifications'
 import { daysBetween, formatDate, formatTime } from '@/lib/placeDates'
@@ -84,6 +85,7 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
   const [today, setToday] = useState<Today | null>(null)
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const found = pickToday(trips)
     if (!found) return
@@ -100,6 +102,8 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
   useEffect(() => {
     if (!open) return
     dialog.current?.showModal()
+    // Focus starts on the plan (not the close button), so no focus ring shows on open.
+    body.current?.focus({ preventScroll: true })
     const previous = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previous }
@@ -117,17 +121,19 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] panel max-w-md overflow-hidden p-0 text-ink shadow-pop backdrop:bg-ink/40">
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
         <header className="relative shrink-0">
-          {today.trip.cover
-            ? <img src={sizedPhoto(today.trip.cover, 640)} alt="" className="h-40 w-full object-cover" />
-            : <div className="h-28 w-full bg-mist" />}
-          <div className={`absolute inset-0 flex flex-col justify-end p-5 ${today.trip.cover ? 'bg-gradient-to-t from-ink/70 via-ink/20 to-transparent text-white' : 'text-ink'}`}>
+          {/* The trip's cover, else a photo of one of its places (or of the destination), as on its card. */}
+          <div className="relative h-40 w-full bg-ink-soft">
+            {today.trip.cover ? <img src={sizedPhoto(today.trip.cover, 640)} alt="" className="h-full w-full object-cover" />
+              : <CardPlacePhoto tripId={today.trip.id} itemIds={[...today.places, ...today.trip.places].map(place => place.id).filter((id, index, all) => all.indexOf(id) === index).slice(0, 4)} />}
+          </div>
+          <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-ink/75 via-ink/25 to-transparent p-5 text-white">
             <p className="text-xs font-semibold uppercase tracking-label">Your trip</p>
             <p className="font-[family-name:var(--font-playfair)] text-display uppercase leading-tight tracking-wide">{where}</p>
             <p className="text-xs font-semibold uppercase tracking-label">{shortDate(today.trip.start)} – {shortDate(today.trip.end)}</p>
           </div>
           <button type="button" aria-label="Close today’s plan" onClick={() => dialog.current?.close()} className="btn-icon absolute right-3 top-3"><X size={18} /></button>
         </header>
-        <div className="overflow-y-auto overscroll-contain px-5 pb-5 pt-4">
+        <div ref={body} tabIndex={-1} className="overflow-y-auto overscroll-contain px-5 pb-5 pt-4 outline-none">
           <div className="flex items-baseline justify-between gap-3 border-b border-line-soft pb-2">
             <h2 className="type-title">Today</h2>
             <p className="type-label text-link">{formatDate(today.date)}</p>
