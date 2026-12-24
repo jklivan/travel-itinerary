@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma'
 import type { Prisma } from '@/generated/prisma/client'
 import { deliverNotification } from '@/lib/push'
 import { taggedCopyId } from '@/lib/tripTags'
+import { canEdit } from '@/lib/tripAccess'
 
 // Group trips (#116): the creator invites friends (or shares a link); people join, decline or leave; the creator can
 // remove anyone. Joined members can change the plan (lib/tripAccess).
@@ -30,13 +31,14 @@ async function notify(recipientId: string, actorId: string, itineraryId: string,
   if (id) after(async () => { try { await deliverNotification(id) } catch { console.error('Trip invite push failed') } })
 }
 
-// Friends the creator can invite: people they follow or who follow them, not already on the trip.
+// Friends someone on the trip can invite (its creator or anyone who joined: Jen's family, 12/24): people they follow
+// or who follow them, not already on it.
 export async function friendsToInvite(tripId: string) {
   const userId = await me()
   if (!userId) return []
-  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { members: { where: { userId: { not: null }, status: { in: ['invited', 'joined'] } }, select: { userId: true } } } })
+  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { userId: true, members: { where: { userId: { not: null }, status: { in: ['invited', 'joined'] } }, select: { userId: true } } } })
   if (!trip) return []
-  const taken = new Set([userId, ...trip.members.map(member => member.userId!)])
+  const taken = new Set([userId, trip.userId, ...trip.members.map(member => member.userId!)])
   const follows = await prisma.follow.findMany({ where: { status: 'accepted', OR: [{ followerId: userId }, { followingId: userId }] }, select: { follower: { select: { id: true, name: true, image: true } }, following: { select: { id: true, name: true, image: true } } } })
   const people = new Map<string, { id: string; name: string; image: string | null }>()
   for (const follow of follows) for (const person of [follow.follower, follow.following]) if (!taken.has(person.id)) people.set(person.id, person)
@@ -46,10 +48,12 @@ export async function friendsToInvite(tripId: string) {
 export async function inviteFriend(tripId: string, friendId: string): Promise<Result> {
   const userId = await me()
   if (!userId) return { error: 'Please sign in.' }
-  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } })
-  if (!trip) return { error: 'Only the person who started this trip can invite people.' }
+  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { id: true, userId: true } })
+  if (!trip) return { error: 'Only the people on this trip can invite others.' }
   const friend = await prisma.follow.findFirst({ where: { status: 'accepted', OR: [{ followerId: userId, followingId: friendId }, { followerId: friendId, followingId: userId }] }, select: { id: true } })
   if (!friend) return { error: 'You can invite people you follow or who follow you.' }
+  // The person who started it is on it already.
+  if (friendId === trip.userId) return { success: true }
   const current = await prisma.tripMember.findUnique({ where: { itineraryId_userId: { itineraryId: tripId, userId: friendId } }, select: { status: true } })
   if (current?.status === 'joined') return { success: true }
   // Invited again after declining: a fresh invite.
@@ -67,8 +71,8 @@ export async function inviteFriend(tripId: string, friendId: string): Promise<Re
 export async function inviteLink(tripId: string): Promise<Result> {
   const userId = await me()
   if (!userId) return { error: 'Please sign in.' }
-  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, userId }, select: { id: true } })
-  if (!trip) return { error: 'Only the person who started this trip can invite people.' }
+  const trip = await prisma.itinerary.findFirst({ where: { id: tripId, ...canEdit(userId) }, select: { id: true, userId: true } })
+  if (!trip) return { error: 'Only the people on this trip can invite others.' }
   const existing = await prisma.tripMember.findFirst({ where: { itineraryId: tripId, userId: null, token: { not: null }, status: 'invited' }, select: { token: true } })
   const token = existing?.token ?? (await prisma.tripMember.create({ data: { itineraryId: tripId, invitedById: userId, token: randomBytes(12).toString('base64url') }, select: { token: true } })).token
   return { success: true, link: `/join/${token}` }
