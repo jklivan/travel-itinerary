@@ -12,7 +12,7 @@ import { geocode } from '@/lib/geocode'
 // - morning: each day of a trip, about 8am where they are, that day's plan ("12:30pm lunch at Sam's, 15 min from the
 //   Viceroy"), then the places from the day before they haven't rated yet ("How was yesterday?"); the morning after
 //   the trip, just that.
-// - gap: the afternoon before a day with no dinner planned, a few places friends loved.
+// - gap: each afternoon, what's still to come today, and tomorrow's dinner (or, with none planned, places friends loved).
 // Everyone on a trip with something in it (Josh 12/23), as a notification when they have the app. Testers also get it
 // by text if their phone is linked (Josh 12/24: notification and text) (the gap text carries booking links and a reply goes to the texting
 // planner, which can add one): ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS (emails or account ids);
@@ -125,7 +125,7 @@ const list = (names: string[]) => names.length < 2 ? names.join('') : `${names.s
 
 // What to send for one trip, kind and local date, or null (nothing to say). Also used to preview (dry runs).
 // url: where tapping the notification goes (the trip, or the first place to rate).
-export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string, links = true) {
+export async function composeTripText(trip: Trip, kind: Kind, date: string, origin: string, forUserId: string, links = true, fromTime = '15:00') {
   const day = daysBetween(iso(trip.startDate), date) + 1
   const items = await prisma.destItem.findMany({ where: { destination: { itineraryId: trip.id } }, select: itemSelect }) as Item[]
   // Nothing in the trip yet (a plan with only dates): nothing to say.
@@ -153,27 +153,40 @@ export async function composeTripText(trip: Trip, kind: Kind, date: string, orig
       text: [lines.length ? `Good morning! Today in ${where} (day ${day} of ${trip.title}):\n${lines.map(line => `- ${line}`).join('\n')}` : 'Good morning!',
         toRate.length ? `How was yesterday? Rate ${names}: just reply, like “${toRate[0].name} 5”.` : '', tripLink(trip, origin)].filter(Boolean).join('\n\n') }
   }
-  // gap: tomorrow is a full day of the trip (not the last, usually leaving) with no dinner planned.
-  const tomorrow = day + 1
-  if (tomorrow < 2 || tomorrow >= lastDay(trip)) return null
-  if (items.some(item => item.dayIndex === tomorrow && isDinner(item))) return null
-  const where = place(tomorrow), inTrip = new Set(items.map(item => item.name.toLowerCase()))
-  const fresh = (places: Awaited<ReturnType<typeof postedPlaces>>) => places.filter(found => !inTrip.has(found.name.toLowerCase()))
-  let picks = fresh(await postedPlaces(forUserId, where, { friends: true, type: 'food_drink', minRating: 4 }).catch(() => []))
-  if (picks.length < 3) picks = [...picks, ...fresh(await postedPlaces(forUserId, where, { friends: false, type: 'food_drink', minRating: 4 }).catch(() => []))]
-  const seen = new Set<string>()
-  picks = picks.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).filter(found => !seen.has(found.name.toLowerCase()) && seen.add(found.name.toLowerCase())).slice(0, 3)
-  const ideas = await Promise.all(picks.map(async found => {
-    const link = !links ? null : await Promise.race([findBookingLink(found.name, found.where), new Promise<null>(resolve => setTimeout(() => resolve(null), 15_000))]).catch(() => null)
-    return `- ${found.name} (${found.friend} loved it${found.rating ? `, ${found.rating}★` : ''})${link ? `: ${link.url}` : ''}`
-  }))
+  // gap, the afternoon one (about 3pm): what's still to come today (Jen, 12/24), and tomorrow's dinner: the one
+  // planned, or, when tomorrow is a full day (not the last, usually leaving) with none, a few places friends loved.
+  const end = lastDay(trip), tomorrow = day + 1
+  const later = day >= 1 && day <= end ? items.filter(item => item.dayIndex === day && item.type !== 'hotel' && !item.tags.includes('__option') && !!item.time && item.time >= fromTime)
+    .sort((a, b) => a.time! < b.time! ? -1 : 1) : []
+  const named = (item: Item) => `${item.type === 'food_drink' && item.mealType && item.mealType !== 'other' ? `${item.mealType} at ` : ''}${item.name}`
+  const rest = later.map(item => `${clock(item.time!)} ${named(item)}`)
+  const dinner = tomorrow >= 1 && tomorrow <= end ? items.find(item => item.dayIndex === tomorrow && isDinner(item)) : undefined
   const when = dayName(addDays(date, 1))
-  const loved = picks.map(found => `${found.name} (${found.friend}${found.rating ? `, ${found.rating}★` : ''})`)
-  return { title: `Dinner tomorrow in ${where}?`, url: tripLink(trip, ''),
-    body: loved.length ? `Nothing’s planned for ${when}. Loved by people you know: ${loved.join(', ')}.` : `Nothing’s planned for ${when}. Tap for ideas.`,
-    text: ideas.length
+  let dinnerBody = '', dinnerText = '', ideas: string[] = []
+  if (dinner) {
+    dinnerBody = dinnerText = `Tomorrow: dinner at ${dinner.name}${dinner.time ? `, ${clock(dinner.time)}` : ''}.`
+  } else if (tomorrow >= 2 && tomorrow < end) {
+    const where = place(tomorrow), inTrip = new Set(items.map(item => item.name.toLowerCase()))
+    const fresh = (places: Awaited<ReturnType<typeof postedPlaces>>) => places.filter(found => !inTrip.has(found.name.toLowerCase()))
+    let picks = fresh(await postedPlaces(forUserId, where, { friends: true, type: 'food_drink', minRating: 4 }).catch(() => []))
+    if (picks.length < 3) picks = [...picks, ...fresh(await postedPlaces(forUserId, where, { friends: false, type: 'food_drink', minRating: 4 }).catch(() => []))]
+    const seen = new Set<string>()
+    picks = picks.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).filter(found => !seen.has(found.name.toLowerCase()) && seen.add(found.name.toLowerCase())).slice(0, 3)
+    ideas = await Promise.all(picks.map(async found => {
+      const link = !links ? null : await Promise.race([findBookingLink(found.name, found.where), new Promise<null>(resolve => setTimeout(() => resolve(null), 15_000))]).catch(() => null)
+      return `- ${found.name} (${found.friend} loved it${found.rating ? `, ${found.rating}★` : ''})${link ? `: ${link.url}` : ''}`
+    }))
+    const loved = picks.map(found => `${found.name} (${found.friend}${found.rating ? `, ${found.rating}★` : ''})`)
+    dinnerBody = loved.length ? `Nothing’s planned for dinner tomorrow (${when}). Loved by people you know: ${loved.join(', ')}.` : `Nothing’s planned for dinner tomorrow (${when}). Tap for ideas.`
+    dinnerText = ideas.length
       ? `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. A few ideas:\n${ideas.join('\n')}\n\nReply with one and I’ll add it to your trip, or ask me for more ideas.`
-      : `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. Want some ideas? Just reply.` }
+      : `Heads-up: nothing’s planned for dinner tomorrow (${when}) in ${where}. Want some ideas? Just reply.`
+  }
+  if (!rest.length && !dinnerBody) return null
+  const today = place(day)
+  return { title: rest.length ? `Still to come today in ${today}` : dinner ? `Tomorrow in ${place(tomorrow)}` : `Dinner tomorrow in ${place(tomorrow)}?`, url: tripLink(trip, ''),
+    body: [rest.length ? `Still to come: ${rest.join(', ')}.` : '', dinnerBody].filter(Boolean).join('\n'),
+    text: [rest.length ? `Still to come today in ${today}:\n${rest.map(line => `- ${line}`).join('\n')}` : '', dinnerText, ideas.length ? '' : tripLink(trip, origin)].filter(Boolean).join('\n\n') }
 }
 
 // Every trip on now or starting tomorrow, each person on it, each kind whose window it is where the trip is.
@@ -207,7 +220,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
         // Claimed first, so two runs at once can't both send it.
         const claim = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).catch(() => null)
         if (!claim) continue
-        const message = await composeTripText(trip, kind, local.date, origin, person.id, texting).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
+        const message = await composeTripText(trip, kind, local.date, origin, person.id, texting, `${String(local.hour).padStart(2, '0')}:00`).catch(error => { log('compose failed', trip.id, kind, error instanceof Error ? error.message : error); return null })
         // Nothing to say on this trip: let go, so another trip they're on can send today's.
         if (!message) { report.skipped++; await prisma.tripText.delete({ where: { id: claim.id } }).catch(() => {}); continue }
         if (texting && await sendText(person.phone!, message.text)) {
