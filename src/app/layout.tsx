@@ -7,6 +7,7 @@ import BottomNavWrapper from '@/components/BottomNavWrapper'
 import PlaceholderFit from '@/components/PlaceholderFit'
 import HeaderHeight from '@/components/HeaderHeight'
 import TextPostcardPrompt from '@/components/TextPostcardPrompt'
+import TodayOnTripPopup from '@/components/TodayOnTripPopup'
 import { Suspense } from 'react'
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
@@ -38,6 +39,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <HeaderHeight />
           {/* Text Postcard, offered on opening the app to anyone who hasn't linked a phone. */}
           <Suspense fallback={null}><TextPostcardPrompt /></Suspense>
+          {/* On a trip: today's plan, the first time the app opens each day. */}
+          <TodayOnTripPopup />
         </Providers>
       </body>
     </html>

@@ -17,7 +17,7 @@ import type { TodayPlace, TodayTrip } from '@/lib/todayOnTrip'
 // to tap. Closed, it stays a line at the top of the feed that opens it again. The day comes from the phone's own date,
 // which is where they are.
 
-type Today = { trip: TodayTrip; day: number; date: string; places: TodayPlace[]; hotel: TodayPlace | null; toRate: TodayPlace[] }
+export type Today = { trip: TodayTrip; day: number; date: string; places: TodayPlace[]; hotel: TodayPlace | null; toRate: TodayPlace[] }
 
 const MEAL: Record<string, string> = { breakfast: 'Breakfast', brunch: 'Brunch', lunch: 'Lunch', dinner: 'Dinner', drinks: 'Drinks', dessert: 'Dessert', coffee: 'Coffee', bakery: 'Bakery' }
 
@@ -45,7 +45,7 @@ function hotelFor(places: TodayPlace[], day: number) {
 
 const byTime = (a: TodayPlace, b: TodayPlace) => (a.time ?? '99') < (b.time ?? '99') ? -1 : 1
 
-function pickToday(trips: TodayTrip[]): Today | null {
+export function pickToday(trips: TodayTrip[]): Today | null {
   const date = new Date().toLocaleDateString('en-CA')
   const options = trips.flatMap(trip => {
     const day = daysBetween(trip.start, date) + 1
@@ -81,11 +81,20 @@ function RateRow({ place, today }: { place: TodayPlace; today: Today }) {
   </li>
 }
 
+// The key that marks today's card as seen (popped up once) on this phone.
+export const seenKey = (today: Today) => `today-on-trip:${today.trip.id}:${today.date}`
+// And the day one was last seen, so coming back to the app later that day doesn't ask the server again.
+export const SEEN_DAY = 'today-on-trip:day'
+export function markSeen(today: Today) {
+  localStorage.setItem(seenKey(today), '1')
+  localStorage.setItem(SEEN_DAY, today.date)
+}
+
+// At the top of the feed: today's line, and the card popping up the first time today (components/TodayOnTripPopup
+// pops it up wherever else the app opens).
 export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
   const [today, setToday] = useState<Today | null>(null)
   const [open, setOpen] = useState(false)
-  const dialog = useRef<HTMLDialogElement>(null)
-  const body = useRef<HTMLDivElement>(null)
   // Once, on opening the app: a rating saved from here refreshes the page (and these trips), which mustn't close it.
   const started = useRef(false)
   useEffect(() => {
@@ -93,9 +102,8 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
     started.current = true
     const found = pickToday(trips)
     if (!found) return
-    const key = `today-on-trip:${found.trip.id}:${found.date}`
-    const seen = localStorage.getItem(key) === '1'
-    localStorage.setItem(key, '1')
+    const seen = localStorage.getItem(seenKey(found)) === '1'
+    markSeen(found)
     // Worked out on the phone (its date), so set once it has mounted.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setToday(found)
@@ -103,24 +111,33 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
     // On a trip is a good moment to ask for full notifications (iPhones start them quiet: no banner).
     if (seen) askForNotifications('trip')
   }, [trips])
+  if (!today) return null
+  return <>
+    <div className="panel-hint mb-4 flex items-center justify-between gap-3 px-4 py-3">
+      <p className="min-w-0 text-sm text-ink"><span className="font-medium">Today in {placeName(today)}</span>{today.places.length ? ` · ${today.places.length} planned` : ''}</p>
+      <button type="button" onClick={() => setOpen(true)} className="btn btn-primary btn-sm shrink-0">See today</button>
+    </div>
+    {open && <TodayCard today={today} onClose={() => setOpen(false)} />}
+  </>
+}
+
+const placeName = (today: Today) => today.places[0]?.where ?? today.hotel?.where ?? today.trip.title
+
+// The card itself (Jen's mockup).
+export function TodayCard({ today, onClose }: { today: Today; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
     dialog.current?.showModal()
     // Focus starts on the plan (not the close button), so no focus ring shows on open.
     body.current?.focus({ preventScroll: true })
     const previous = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = previous }
-  }, [open])
-  if (!today) return null
-  const where = today.places[0]?.where ?? today.hotel?.where ?? today.trip.title
-  const close = () => { setOpen(false); askForNotifications('trip') }
-  return <>
-    <div className="panel-hint mb-4 flex items-center justify-between gap-3 px-4 py-3">
-      <p className="min-w-0 text-sm text-ink"><span className="font-medium">Today in {where}</span>{today.places.length ? ` · ${today.places.length} planned` : ''}</p>
-      <button type="button" onClick={() => setOpen(true)} className="btn btn-primary btn-sm shrink-0">See today</button>
-    </div>
-    {open && <dialog ref={dialog} aria-label={`Today in ${where}`} onClose={close}
+  }, [])
+  const where = placeName(today)
+  const close = () => { onClose(); askForNotifications('trip') }
+  return <dialog ref={dialog} aria-label={`Today in ${where}`} onClose={close}
       onClick={event => { if (event.target === dialog.current) dialog.current?.close() }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] panel max-w-md overflow-hidden p-0 text-ink shadow-pop backdrop:bg-ink/40">
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
@@ -147,14 +164,14 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
             {today.places.map((place, index) => <li key={place.id} className="relative flex items-center gap-3 py-2.5">
               {index < today.places.length - 1 && <span aria-hidden="true" className="absolute left-[17.5px] top-1/2 h-full w-px bg-mist-line" />}
               <PlaceIcon place={place} />
-              <Link href={`${today.trip.href}#place-${place.id}`} className="min-w-0 flex-1 border-b border-line-soft pb-2.5">
+              <Link href={`${today.trip.href}#place-${place.id}`} onClick={() => dialog.current?.close()} className="min-w-0 flex-1 border-b border-line-soft pb-2.5">
                 <span className="block text-xs font-semibold uppercase tracking-wide text-link">{place.time ? formatTime(place.time) : 'Anytime'}</span>
                 <span className="block break-words font-[family-name:var(--font-playfair)] text-lg leading-snug text-ink">{place.type === 'food_drink' && place.mealType && MEAL[place.mealType] && !place.name.toLowerCase().includes(MEAL[place.mealType].toLowerCase()) ? `${MEAL[place.mealType]} at ${place.name}` : place.name}</span>
               </Link>
               <a href={mapsUrl(place)} target="_blank" rel="noopener noreferrer" aria-label={`Directions to ${place.name}`} className="btn-icon"><MapPin size={18} /></a>
             </li>)}
           </ol> : <p className="mt-3 text-sm text-muted">Nothing planned for today yet.</p>}
-          <Link href={today.trip.href} className="btn btn-primary mt-4 w-full">See full itinerary<ArrowRight size={18} /></Link>
+          <Link href={today.trip.href} onClick={() => dialog.current?.close()} className="btn btn-primary mt-4 w-full">See full itinerary<ArrowRight size={18} /></Link>
           {today.toRate.length > 0 && <section aria-labelledby="today-rate-heading" className="mt-5">
             <h3 id="today-rate-heading" className="type-label text-ink">Add your ratings</h3>
             <p className="text-xs text-muted">Your stars help friends who go after you.</p>
@@ -162,6 +179,5 @@ export default function TodayOnTrip({ trips }: { trips: TodayTrip[] }) {
           </section>}
         </div>
       </div>
-    </dialog>}
-  </>
+    </dialog>
 }
