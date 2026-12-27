@@ -3,6 +3,8 @@ import { pushConfigured, sendToDevices } from '@/lib/push'
 import { sendText } from '@/lib/sendblue'
 import { placeStatus } from '@/lib/placeStatus'
 import { daysBetween } from '@/lib/placeDates'
+import { postedPlaces } from '@/lib/planner/tools/places'
+import { searchPlaces } from '@/lib/planner/google'
 import { tripTextsAllowed, tripTimeZone, localDateHour } from '@/lib/tripTexts'
 
 // Still open? (Josh 12/27: "la savoie is now closed".) Once a week before a trip starts, then each day of it (after
@@ -24,10 +26,10 @@ const tripSelect = { id: true, title: true, visibility: true, startDate: true, e
   user: { select: { id: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true } },
   members: { where: { status: 'joined' }, select: { user: { select: { id: true, email: true, phone: true, phoneVerifiedAt: true, tripTexts: true } } } } }
 
-type Found = { id: string; name: string; day: number | null; status: 'closed' | 'paused'; where: string }
+type Found = { id: string; name: string; type: string; mealType: string | null; day: number | null; status: 'closed' | 'paused'; where: string; country: string | null }
 
 // The places on a trip that Google says are closed and haven't been mentioned yet (from today on).
-async function closedOn(trip: { userId: string; destinations: { name: string; country: string | null; items: { id: string; name: string; type: string; dayIndex: number | null; nights: number | null; placeId: string | null; tags: string[] }[] }[] }, today: number, recheck = false) {
+async function closedOn(trip: { userId: string; destinations: { name: string; country: string | null; items: { id: string; name: string; type: string; mealType: string | null; dayIndex: number | null; nights: number | null; placeId: string | null; tags: string[] }[] }[] }, today: number, recheck = false) {
   const found: Found[] = []
   const told = recheck ? new Set<string>() : new Set((await prisma.tripText.findMany({ where: { userId: trip.userId, kind: 'closed', tripId: { in: trip.destinations.flatMap(stop => stop.items.map(item => item.id)) } }, select: { tripId: true, day: true } })).map(row => `${row.tripId}:${row.day}`))
   for (const stop of trip.destinations) {
@@ -37,18 +39,38 @@ async function closedOn(trip: { userId: string; destinations: { name: string; co
       // Done already (a hotel counts until its last night).
       if (item.dayIndex != null && item.dayIndex + Math.max(item.type === 'hotel' ? item.nights ?? 1 : 1, 1) - 1 < today) continue
       const status = await placeStatus({ placeId: item.placeId, name: item.name, city, country: stop.country, type: item.type })
-      if ((status === 'closed' || status === 'paused') && !told.has(`${item.id}:${status}`)) found.push({ id: item.id, name: item.name, day: item.dayIndex, status, where: city })
+      if ((status === 'closed' || status === 'paused') && !told.has(`${item.id}:${status}`)) found.push({ id: item.id, name: item.name, type: item.type, mealType: item.mealType, day: item.dayIndex, status, where: city, country: stop.country })
     }
   }
   return found
 }
 
-function message(trip: { id: string; title: string; visibility: string; startDate: Date }, places: Found[], origin: string) {
+// Somewhere else instead (Josh 12/27): places friends loved there of the same kind (4★ or more; then other
+// travellers'), not already on the trip; else Google's best-rated open ones nearby. Only for the first closed place.
+type Idea = { name: string; why: string }
+const KIND: Record<string, string> = { hotel: 'hotel', activity: 'things to do', food_drink: 'restaurant' }
+async function instead(place: Found, userId: string, onTrip: Set<string>): Promise<Idea[]> {
+  const fresh = (name: string) => !onTrip.has(name.toLowerCase())
+  let picks = (await postedPlaces(userId, place.where, { friends: true, type: place.type, minRating: 4 }).catch(() => [])).filter(found => fresh(found.name))
+  if (picks.length < 2) picks = [...picks, ...(await postedPlaces(userId, place.where, { friends: false, type: place.type, minRating: 4 }).catch(() => [])).filter(found => fresh(found.name))]
+  const seen = new Set<string>()
+  const ideas: Idea[] = picks.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).filter(found => !seen.has(found.name.toLowerCase()) && !!seen.add(found.name.toLowerCase()))
+    .slice(0, 3).map(found => ({ name: found.name, why: `${found.friend ?? 'a traveller'}${found.rating ? `, ${found.rating}★` : ''}` }))
+  if (ideas.length >= 2) return ideas
+  const what = place.type === 'food_drink' && place.mealType ? `${place.mealType.split(',')[0]} restaurant` : KIND[place.type] ?? 'places'
+  const google = await searchPlaces(`best ${what} in ${[place.where, place.country].filter(Boolean).join(', ')}`, undefined, 8).catch(() => [])
+  for (const found of google.filter(found => found.status === 'OPERATIONAL' && (found.rating ?? 0) >= 4.3 && (found.ratings ?? 0) >= 50 && fresh(found.name) && !seen.has(found.name.toLowerCase()) && found.name.toLowerCase() !== place.name.toLowerCase())
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)).slice(0, 3 - ideas.length)) ideas.push({ name: found.name, why: `${found.rating} on Google` })
+  return ideas
+}
+
+function message(trip: { id: string; title: string; visibility: string; startDate: Date }, places: Found[], ideas: Idea[], origin: string) {
   const href = `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`
   const when = (place: Found) => place.day ? ` (${dayName(iso(new Date(trip.startDate.getTime() + (place.day - 1) * 86_400_000)))})` : ''
   const line = (place: Found) => `${place.name}${when(place)} is ${place.status === 'closed' ? 'closed for good' : 'closed for now'}, Google says.`
   const title = places.length === 1 ? `${places[0].name} ${places[0].status === 'closed' ? 'has closed' : 'is closed for now'}` : `${places.length} places on ${trip.title} are closed`
-  const body = `${places.map(line).join(' ')} You may want to find somewhere else.`
+  const suggest = ideas.length ? ` Instead${places.length > 1 ? ` of ${places[0].name}` : ''}: ${ideas.map(idea => `${idea.name} (${idea.why})`).join(', ')}.` : ' You may want to find somewhere else.'
+  const body = `${places.map(line).join(' ')}${suggest}`
   return { title, body, text: `${title}: ${body}\n\n${href}#place-${places[0].id}`, url: `${href}#place-${places[0].id}` }
 }
 
@@ -76,8 +98,10 @@ export async function checkClosedPlaces(origin: string, now = new Date()) {
     report.closed += closed.length
     for (const place of closed) await prisma.tripText.create({ data: { userId: trip.userId, tripId: place.id, kind: 'closed', day: place.status } }).catch(() => {})
     log('closed', trip.id, JSON.stringify(closed.map(place => `${place.name}: ${place.status}`)))
-    const sent = message(trip, closed, origin)
+    const onTrip = new Set(trip.destinations.flatMap(stop => stop.items.map(item => item.name.toLowerCase())))
     for (const person of people) {
+      // Their own friends' picks, so each person's may differ.
+      const sent = message(trip, closed, await instead(closed[0], person.id, onTrip).catch(() => []), origin)
       const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
       if (devices.length) {
         await sendToDevices(devices, JSON.stringify({ aps: { alert: { title: sent.title, body: sent.body.slice(0, 300) }, sound: 'default' }, url: sent.url }), `closed-${trip.id}-${local.date}`)
@@ -94,5 +118,6 @@ export async function previewClosedPlaces(tripId: string, origin: string) {
   const trip = await prisma.itinerary.findUnique({ where: { id: tripId }, select: tripSelect })
   if (!trip) return null
   const closed = await closedOn(trip, 1, true)
-  return closed.length ? { closed, message: message(trip, closed, origin) } : 'Everything on it looks open.'
+  const onTrip = new Set(trip.destinations.flatMap(stop => stop.items.map(item => item.name.toLowerCase())))
+  return closed.length ? { closed, message: message(trip, closed, await instead(closed[0], trip.userId, onTrip), origin) } : 'Everything on it looks open.'
 }
