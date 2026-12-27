@@ -44,7 +44,7 @@ async function timeZoneAt(lat: number, lng: number) {
 
 // Where the trip is, for its time zone: a stop's position, else a place in it, else the stop's name looked up (a stop
 // added without a map position).
-async function tripZone(trip: Trip) {
+async function tripZone(trip: { id: string; destinations: { name: string; country: string | null; lat: number | null; lng: number | null }[] }) {
   const spot = trip.destinations.find(stop => stop.lat != null && stop.lng != null)
   if (spot) return timeZoneAt(spot.lat!, spot.lng!)
   const item = await prisma.destItem.findFirst({ where: { destination: { itineraryId: trip.id }, lat: { not: null }, lng: { not: null }, type: { not: 'transport' } }, select: { lat: true, lng: true } })
@@ -55,6 +55,8 @@ async function tripZone(trip: Trip) {
   }
   return null
 }
+
+export { tripZone as tripTimeZone, localNow as localDateHour }
 
 // The date and hour now in a time zone.
 function localNow(timeZone: string, at = new Date()) {
