@@ -5,8 +5,8 @@ import { placeStatus } from '@/lib/placeStatus'
 import { daysBetween } from '@/lib/placeDates'
 import { tripTextsAllowed, tripTimeZone, localDateHour } from '@/lib/tripTexts'
 
-// Still open? (Josh 12/27: "la savoie is now closed".) From a week before a trip starts until its last day, once a day
-// (after 9am where the trip is), each restaurant, hotel and thing to do on it is looked up on Google (lib/placeStatus).
+// Still open? (Josh 12/27: "la savoie is now closed".) Once a week before a trip starts, then each day of it (after
+// 9am where the trip is), each restaurant, hotel and thing to do on it is looked up on Google (lib/placeStatus).
 // One that's closed for good, or closed for now, is a notification to everyone on the trip (and a text for trip-text
 // testers), once per place and status: recorded as a TripText (kind 'closed', the place's id for the trip and the
 // status for the day) so it isn't said again, while the place itself is left as it is. Places already done
@@ -65,6 +65,8 @@ export async function checkClosedPlaces(origin: string, now = new Date()) {
     const day = daysBetween(iso(trip.startDate), local.date) + 1
     const lastDay = trip.durationDays ?? daysBetween(iso(trip.startDate), iso(trip.endDate)) + 1
     if (local.hour < 9 || local.hour >= 21 || day < 1 - AHEAD_DAYS || day > lastDay) continue
+    // Before the trip, once (the first day it's within a week); on the trip, every day (Josh 12/27: fewer lookups).
+    if (day < 1 && await prisma.tripText.findFirst({ where: { tripId: trip.id, kind: 'open-check' }, select: { id: true } })) continue
     // Once a day per trip: claimed, so two runs at once can't both look.
     const claim = await prisma.tripText.create({ data: { userId: trip.userId, tripId: trip.id, kind: 'open-check', day: local.date } }).catch(() => null)
     if (!claim) continue
