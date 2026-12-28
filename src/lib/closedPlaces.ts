@@ -5,6 +5,7 @@ import { placeStatus } from '@/lib/placeStatus'
 import { daysBetween } from '@/lib/placeDates'
 import { postedPlaces } from '@/lib/planner/tools/places'
 import { searchPlaces } from '@/lib/planner/google'
+import { emailable, sendTripEmail } from '@/lib/tripEmail'
 import { tripTextsAllowed, tripTimeZone, localDateHour } from '@/lib/tripTexts'
 
 // Still open? (Josh 12/27: "la savoie is now closed".) Once a week before a trip starts, then each day of it (after
@@ -76,7 +77,7 @@ function message(trip: { id: string; title: string; visibility: string; startDat
 
 export async function checkClosedPlaces(origin: string, now = new Date()) {
   const trips = await prisma.itinerary.findMany({ where: { datesFlexible: false, startDate: { lte: new Date(now.getTime() + (AHEAD_DAYS + 1) * 86_400_000) }, endDate: { gte: new Date(now.getTime() - 86_400_000) } }, take: 300, select: tripSelect })
-  const report = { trips: trips.length, checked: 0, closed: 0, pushed: 0, texted: 0 }
+  const report = { trips: trips.length, checked: 0, closed: 0, pushed: 0, texted: 0, emailed: 0 }
   for (const trip of trips) {
     const people = [trip.user, ...trip.members.flatMap(member => member.user ? [member.user] : [])]
       .filter((person, index, all) => all.findIndex(other => other.id === person.id) === index && person.tripTexts)
@@ -107,7 +108,10 @@ export async function checkClosedPlaces(origin: string, now = new Date()) {
         await sendToDevices(devices, JSON.stringify({ aps: { alert: { title: sent.title, body: sent.body.slice(0, 300) }, sound: 'default' }, url: sent.url }), `closed-${trip.id}-${local.date}`)
         report.pushed++
       }
-      if (person.phone && person.phoneVerifiedAt && tripTextsAllowed(person) && await sendText(person.phone, sent.text)) report.texted++
+      const texting = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person)
+      if (texting && await sendText(person.phone!, sent.text)) report.texted++
+      // No text: by email (as the trip updates).
+      if (!texting && emailable(person.email) && await sendTripEmail(person.email, sent, origin)) report.emailed++
     }
   }
   return report

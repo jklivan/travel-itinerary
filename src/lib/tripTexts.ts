@@ -7,6 +7,7 @@ import { findBookingLink } from '@/lib/bookingLink'
 import { noteSentText } from '@/lib/textPostcard'
 import { daysBetween } from '@/lib/placeDates'
 import { geocode } from '@/lib/geocode'
+import { emailable, sendTripEmail } from '@/lib/tripEmail'
 
 // Trip texts (#304, Jen 12/21): Postcard texting people about their own trip without being asked.
 // - morning: each day of a trip, about 8am where they are, that day's plan ("12:30pm lunch at Sam's, 15 min from the
@@ -195,7 +196,7 @@ export async function composeTripText(trip: Trip, kind: Kind, date: string, orig
 export async function sendTripTexts(origin: string, now = new Date()) {
   const soon = new Date(now.getTime() + 2 * 86_400_000), lately = new Date(now.getTime() - 2 * 86_400_000)
   const trips = await prisma.itinerary.findMany({ where: { datesFlexible: false, startDate: { lte: soon }, endDate: { gte: lately } }, take: 300, select: tripSelect })
-  const report = { trips: trips.length, texted: 0, pushed: 0, skipped: 0 }
+  const report = { trips: trips.length, texted: 0, pushed: 0, emailed: 0, skipped: 0 }
   // One of each a day per person, even on trips that overlap (Derek on the family trip and his own copy of it): the trip
   // planned together goes first, then the one with more places.
   const joined = (trip: Trip) => trip.members.filter(member => member.user).length
@@ -217,7 +218,9 @@ export async function sendTripTexts(origin: string, now = new Date()) {
       for (const person of people) {
         const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
         const texting = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person)
-        if (!texting && !devices.length) continue
+        // No text: by email too (Josh 12/28), as quiet notifications go unseen.
+        const emailing = !texting && emailable(person.email)
+        if (!texting && !devices.length && !emailing) continue
         if (await prisma.tripText.findFirst({ where: { userId: person.id, kind, day: local.date, tripId: { not: trip.id } }, select: { id: true } })) continue
         // Claimed first, so two runs at once can't both send it.
         const claim = await prisma.tripText.create({ data: { userId: person.id, tripId: trip.id, kind, day: local.date } }).catch(() => null)
@@ -233,6 +236,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
           await sendToDevices(devices, JSON.stringify({ aps: { alert: { title: message.title, body: message.body.slice(0, 300) }, sound: 'default' }, url: message.url }), `trip-${trip.id}-${kind}-${local.date}`)
           report.pushed++
         }
+        if (emailing && await sendTripEmail(person.email!, message, origin)) report.emailed++
       }
     }
   }
@@ -251,7 +255,7 @@ export async function tripsAroundNow(now = new Date()) {
   const stops = await prisma.destination.findMany({ where: { itineraryId: { in: trips.map(trip => trip.id) } }, select: { id: true, itineraryId: true } })
   type Person = { id: string; name: string | null; email: string | null; phone: string | null; phoneVerifiedAt: Date | null; tripTexts: boolean; _count: { pushDevices: number } }
   const who = (person: Person, status: string) => ({ name: person.name, id: person.id, status,
-    updates: !person.tripTexts ? 'turned off' : [person._count.pushDevices ? 'notification' : '', person.phone && person.phoneVerifiedAt && tripTextsAllowed(person) ? 'text' : ''].filter(Boolean).join(' and ') || 'nothing (no app)' })
+    updates: !person.tripTexts ? 'turned off' : (() => { const text = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person); return [person._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(person.email) ? 'email' : ''].filter(Boolean).join(' and ') || 'nothing' })() })
   return trips.map(trip => ({ id: trip.id, title: trip.title, dates: `${iso(trip.startDate)} to ${iso(trip.endDate)}`, flexibleDates: trip.datesFlexible,
     where: trip.destinations.map(stop => stop.name).join(' · '), visibility: trip.visibility,
     places: places.filter(group => stops.some(stop => stop.id === group.destinationId && stop.itineraryId === trip.id)).reduce((sum, group) => sum + group._count, 0),
@@ -268,7 +272,7 @@ export async function sentLately(days: number, now = new Date()) {
   const closed = await prisma.tripText.findMany({ where: { kind: 'closed', sentAt: { gte: new Date(now.getTime() - days * 86_400_000) } }, select: { tripId: true, day: true, sentAt: true } })
   const places = await prisma.destItem.findMany({ where: { id: { in: closed.map(row => row.tripId) } }, select: { id: true, name: true, destination: { select: { itineraryId: true } } } })
   const trips = new Map((await prisma.itinerary.findMany({ where: { id: { in: [...rows.map(row => row.tripId), ...places.map(place => place.destination.itineraryId)] } }, select: { id: true, title: true } })).map(trip => [trip.id, trip.title]))
-  const how = (user: (typeof rows)[number]['user']) => [user._count.pushDevices ? 'notification' : '', user.phone && user.phoneVerifiedAt && tripTextsAllowed(user) ? 'text' : ''].filter(Boolean).join(' and ') || 'neither now'
+  const how = (user: (typeof rows)[number]['user']) => { const text = !!user.phone && !!user.phoneVerifiedAt && tripTextsAllowed(user); return [user._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(user.email) ? 'email (from 12/28)' : ''].filter(Boolean).join(' and ') || 'none now' }
   const byPerson = new Map<string, { name: string | null; how: string; updates: string[] }>()
   for (const row of rows) {
     const entry = byPerson.get(row.user.id) ?? { name: row.user.name, how: how(row.user), updates: [] }
