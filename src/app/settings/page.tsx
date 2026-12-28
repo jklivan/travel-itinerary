@@ -13,7 +13,6 @@ import AddTravelNote from '@/components/AddTravelNote'
 import { healthFrom, learnedFrom, memoryOn } from '@/lib/travelerMemory'
 import MemorySwitch from '@/components/MemorySwitch'
 import TripTextsSwitch from '@/components/TripTextsSwitch'
-import { tripTextsAllowed } from '@/lib/tripTexts'
 import { ChevronRight, Mail, Sparkles } from 'lucide-react'
 import { inboxAddress } from '@/lib/inbox'
 import TextPostcard from '@/components/TextPostcard'
@@ -25,7 +24,7 @@ export default async function SettingsPage() {
   if (!session?.user?.id) redirect('/login')
   // AI assistants connected to this account (their keys still work): Muse, ChatGPT, Claude…
   const connected = await prisma.oAuthClient.findMany({ where: { tokens: { some: { userId: session.user.id, kind: 'refresh', revokedAt: null, expiresAt: { gt: new Date() } } } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } })
-  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true, phone: true, tripTexts: true } })
+  const me = await prisma.user.findUnique({ where: { id: session.user.id }, select: { email: true, inboxToken: true, inboxSenders: true, bestVacation: true, phone: true, phoneVerifiedAt: true, tripTexts: true } })
   // What the AI planner has picked up about them in chats (lib/travelerMemory).
   const learned = learnedFrom(me?.bestVacation), health = healthFrom(me?.bestVacation), remembering = memoryOn(me?.bestVacation)
   const blocked = await prisma.block.findMany({ where: { blockerId: session.user.id }, orderBy: { createdAt: 'desc' }, select: { blocked: { select: { id: true, name: true, image: true } } } })
@@ -58,7 +57,8 @@ export default async function SettingsPage() {
       {(me?.phone || textingAllowed(me?.email)) && <TextPostcard number={POSTCARD_NUMBER} numberLabel={displayPhone(POSTCARD_NUMBER)} phone={me?.phone ? displayPhone(me.phone) : null} admin={!!me?.email && me.email.toLowerCase() === (process.env.ADMIN_EMAIL ?? '').toLowerCase()} />}
       <section className="panel mt-6 p-5" aria-labelledby="trip-texts-heading">
         <h2 id="trip-texts-heading" className="type-label text-ink">Trip updates</h2>
-        <p className="mt-0.5 text-sm text-brown">During a trip, Postcard sends your plan each morning and a heads-up the afternoon before a day with no dinner planned, with ideas from your friends. As a notification on your phone if you have the Postcard app{tripTextsAllowed(me && { id: session.user.id, email: me.email }) ? ', and by text if you’ve linked your phone (by email if not)' : ', and by email'}.</p>
+        <p className="mt-0.5 text-sm text-brown">During a trip, Postcard sends your plan each morning, what’s still to come each afternoon (with dinner ideas from friends when none is planned), and a heads-up if a place on it closes. As a notification on your phone if you have the Postcard app, and {me?.phone && me.phoneVerifiedAt ? 'by text to your linked phone' : 'by email'}.</p>
+        {!(me?.phone && me.phoneVerifiedAt) && textingAllowed(me?.email) && <a href="#text-postcard" className="mt-2 inline-block text-sm font-semibold text-link underline underline-offset-2">Get them by text instead: link your phone</a>}
         <div className="mt-3 flex items-center justify-between gap-3"><span className="text-sm text-ink">Send me trip updates</span><TripTextsSwitch on={me?.tripTexts ?? true} /></div>
       </section>
       <section className="panel mt-6 p-5" aria-labelledby="learned-heading">

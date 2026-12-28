@@ -6,12 +6,12 @@ import { daysBetween } from '@/lib/placeDates'
 import { postedPlaces } from '@/lib/planner/tools/places'
 import { searchPlaces } from '@/lib/planner/google'
 import { emailable, sendTripEmail } from '@/lib/tripEmail'
-import { tripTextsAllowed, tripTimeZone, localDateHour } from '@/lib/tripTexts'
+import { textsTripUpdates, tripTimeZone, localDateHour } from '@/lib/tripTexts'
 
 // Still open? (Josh 12/27: "la savoie is now closed".) Once a week before a trip starts, then each day of it (after
 // 9am where the trip is), each restaurant, hotel and thing to do on it is looked up on Google (lib/placeStatus).
-// One that's closed for good, or closed for now, is a notification to everyone on the trip (and a text for trip-text
-// testers), once per place and status: recorded as a TripText (kind 'closed', the place's id for the trip and the
+// One that's closed for good, or closed for now, is a notification to everyone on the trip (and a text when their phone
+// is linked), once per place and status: recorded as a TripText (kind 'closed', the place's id for the trip and the
 // status for the day) so it isn't said again, while the place itself is left as it is. Places already done
 // (earlier days) and alternatives (__option) aren't checked. Turned off with trip updates in Settings.
 
@@ -108,7 +108,7 @@ export async function checkClosedPlaces(origin: string, now = new Date()) {
         await sendToDevices(devices, JSON.stringify({ aps: { alert: { title: sent.title, body: sent.body.slice(0, 300) }, sound: 'default' }, url: sent.url }), `closed-${trip.id}-${local.date}`)
         report.pushed++
       }
-      const texting = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person)
+      const texting = textsTripUpdates(person)
       if (texting && await sendText(person.phone!, sent.text)) report.texted++
       // No text: by email (as the trip updates).
       if (!texting && emailable(person.email) && await sendTripEmail(person.email, sent, origin)) report.emailed++

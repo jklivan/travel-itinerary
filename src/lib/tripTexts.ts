@@ -14,10 +14,10 @@ import { emailable, sendTripEmail } from '@/lib/tripEmail'
 //   Viceroy"), then the places from the day before they haven't rated yet ("How was yesterday?"); the morning after
 //   the trip, just that.
 // - gap: each afternoon, what's still to come today, and tomorrow's dinner (or, with none planned, places friends loved).
-// Everyone on a trip with something in it (Josh 12/23), as a notification when they have the app. Testers also get it
-// by text if their phone is linked (Josh 12/24: notification and text) (the gap text carries booking links and a reply goes to the texting
-// planner, which can add one): ADMIN_EMAIL and the comma-separated TRIP_TEXTS_TESTERS (emails or account ids);
-// TRIP_TEXTS_OPEN=1 texts everyone. Sent by the cron (api/cron/trip-texts) every 15 minutes; each is recorded
+// Everyone on a trip with something in it (Josh 12/23), as a notification when they have the app, and by text when
+// they've linked their phone (Josh 12/28: anyone, no longer only testers; the gap text carries booking links and a
+// reply goes to the texting planner, which can add one), else by email (lib/tripEmail). Sent by the cron
+// (api/cron/trip-texts) every 15 minutes; each is recorded
 // (TripText) so it goes once. Anyone can turn them off in Settings or by texting "stop trip texts".
 
 const log = (...parts: unknown[]) => console.log('[trip-texts]', ...parts)
@@ -25,12 +25,8 @@ type Kind = 'morning' | 'gap'
 // The local hours each is sent in (it's sent at the first run inside them).
 const WINDOW: Record<Kind, [number, number]> = { morning: [8, 11], gap: [15, 19] }
 
-export function tripTextsAllowed(person: { id: string; email: string | null } | null | undefined) {
-  if (process.env.TRIP_TEXTS_OPEN === '1') return true
-  if (!person) return false
-  const testers = [process.env.ADMIN_EMAIL ?? '', ...(process.env.TRIP_TEXTS_TESTERS ?? '').split(',')].map(value => value.trim().toLowerCase()).filter(Boolean)
-  return testers.includes(person.id.toLowerCase()) || (!!person.email && testers.includes(person.email.toLowerCase()))
-}
+// Texted when their phone is linked (Josh 12/28: anyone who links it, from the app or the link in the emails).
+export const textsTripUpdates = (person: { phone: string | null; phoneVerifiedAt: Date | null }) => !!person.phone && !!person.phoneVerifiedAt
 
 // The time zone at a place (Open-Meteo, no key needed), remembered while the server runs.
 const zones = new Map<string, string | null>()
@@ -217,7 +213,7 @@ export async function sendTripTexts(origin: string, now = new Date()) {
       if (local.hour < from || local.hour >= to) continue
       for (const person of people) {
         const devices = pushConfigured() ? await prisma.pushDevice.findMany({ where: { userId: person.id } }) : []
-        const texting = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person)
+        const texting = textsTripUpdates(person)
         // No text: by email too (Josh 12/28), as quiet notifications go unseen.
         const emailing = !texting && emailable(person.email)
         if (!texting && !devices.length && !emailing) continue
@@ -255,7 +251,7 @@ export async function tripsAroundNow(now = new Date()) {
   const stops = await prisma.destination.findMany({ where: { itineraryId: { in: trips.map(trip => trip.id) } }, select: { id: true, itineraryId: true } })
   type Person = { id: string; name: string | null; email: string | null; phone: string | null; phoneVerifiedAt: Date | null; tripTexts: boolean; _count: { pushDevices: number } }
   const who = (person: Person, status: string) => ({ name: person.name, id: person.id, status,
-    updates: !person.tripTexts ? 'turned off' : (() => { const text = !!person.phone && !!person.phoneVerifiedAt && tripTextsAllowed(person); return [person._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(person.email) ? 'email' : ''].filter(Boolean).join(' and ') || 'nothing' })() })
+    updates: !person.tripTexts ? 'turned off' : (() => { const text = textsTripUpdates(person); return [person._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(person.email) ? 'email' : ''].filter(Boolean).join(' and ') || 'nothing' })() })
   return trips.map(trip => ({ id: trip.id, title: trip.title, dates: `${iso(trip.startDate)} to ${iso(trip.endDate)}`, flexibleDates: trip.datesFlexible,
     where: trip.destinations.map(stop => stop.name).join(' · '), visibility: trip.visibility,
     places: places.filter(group => stops.some(stop => stop.id === group.destinationId && stop.itineraryId === trip.id)).reduce((sum, group) => sum + group._count, 0),
@@ -272,7 +268,7 @@ export async function sentLately(days: number, now = new Date()) {
   const closed = await prisma.tripText.findMany({ where: { kind: 'closed', sentAt: { gte: new Date(now.getTime() - days * 86_400_000) } }, select: { tripId: true, day: true, sentAt: true } })
   const places = await prisma.destItem.findMany({ where: { id: { in: closed.map(row => row.tripId) } }, select: { id: true, name: true, destination: { select: { itineraryId: true } } } })
   const trips = new Map((await prisma.itinerary.findMany({ where: { id: { in: [...rows.map(row => row.tripId), ...places.map(place => place.destination.itineraryId)] } }, select: { id: true, title: true } })).map(trip => [trip.id, trip.title]))
-  const how = (user: (typeof rows)[number]['user']) => { const text = !!user.phone && !!user.phoneVerifiedAt && tripTextsAllowed(user); return [user._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(user.email) ? 'email (from 12/28)' : ''].filter(Boolean).join(' and ') || 'none now' }
+  const how = (user: (typeof rows)[number]['user']) => { const text = textsTripUpdates(user); return [user._count.pushDevices ? 'notification' : '', text ? 'text' : '', !text && emailable(user.email) ? 'email (from 12/28)' : ''].filter(Boolean).join(' and ') || 'none now' }
   const byPerson = new Map<string, { name: string | null; how: string; updates: string[] }>()
   for (const row of rows) {
     const entry = byPerson.get(row.user.id) ?? { name: row.user.name, how: how(row.user), updates: [] }
