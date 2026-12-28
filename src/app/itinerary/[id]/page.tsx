@@ -557,6 +557,10 @@ export default async function ItineraryPage({
             {it.visibility !== 'draft' && <SendTripButton tripId={it.id} title={it.title} />}
             {/* Your own trip to Instagram as a picture (a Story can link back to it). Not other people's. */}
             {it.visibility !== 'draft' && isOwn && <ShareToInstagram tripId={it.id} title={it.title} photos={(() => { const own = tripPhotoGallery(it.photos, it.destinations.flatMap(d => d.items), it.coverPhoto).map(photo => photo.url); const stock = it.photos.find(photo => photo.isStock)?.url; return own.length ? own : stock ? [stock] : [] })()} />}
+            {/* Your own trip: Edit (the planner, with Done editing to come back) and, posted, Tag who went with you (#212),
+                up here with Share rather than taking rows of their own under the author (Jen, 12/28). */}
+            {isOwn && <Link href={editHref} className="chip"><Pencil size={14} />Edit</Link>}
+            {isOwn && it.visibility !== 'draft' && <TripTags tripId={it.id} />}
           </>} />
 
           {/* Italic description */}
@@ -597,10 +601,6 @@ export default async function ItineraryPage({
               </span>
             )}
           </div>
-          {/* Your own trip: Edit trip (the planner, with Done editing to come back), under the "saved this" line. */}
-          {isOwn && <div className="mt-3"><Link href={editHref} className="chip"><Pencil size={14} />Edit trip</Link></div>}
-          {/* Your posted trip: tag who went with you (#212), so they can add it to their own trips. */}
-          {isOwn && it.visibility !== 'draft' && <TripTags tripId={it.id} />}
         </div>
 
         {/* Same underlined tabs as the planner. */}

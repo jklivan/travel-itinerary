@@ -324,7 +324,7 @@ export default function Planner({ trip, been = false, audienceSuggestion, planDa
     {trip.viewerId && !(been && trip.isOwner !== false && !trip.people?.some(person => person.status === 'joined')) && (trip.visibility === 'draft' || (trip.people?.length ?? 0) > 1)
       ? <TripPeople tripId={trip.id} people={trip.people ?? []} isOwner={trip.isOwner !== false} viewerId={trip.viewerId} before={visibility} beside={send} />
       : <><div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-soft pb-3">{visibility}<span className="ml-auto">{send}</span></div>
-        {trip.viewerId && been && trip.isOwner !== false && <TripTags tripId={trip.id} />}</>}
+        {trip.viewerId && been && trip.isOwner !== false && <div className="mt-2 flex flex-wrap items-center gap-2"><TripTags tripId={trip.id} /></div>}</>}
     {/* A posted trip keeps showing where it is and what it's posted with (budget, who it's for, tags), as on its page. */}
     {trip.visibility !== 'draft' && <div className="mt-2 [&>*:last-child]:mb-0"><TripDescriptors trip={trip} /></div>}
     {/* A posted trip can go on Instagram as a picture (its link opens for anyone). */}
