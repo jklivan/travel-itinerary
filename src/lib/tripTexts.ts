@@ -258,6 +258,27 @@ export async function tripsAroundNow(now = new Date()) {
     people: [who(trip.user, 'started it'), ...trip.members.flatMap(member => member.user ? [who(member.user, member.status)] : [])] }))
 }
 
+// For the admin (api/cron/trip-texts?sent=7): who was sent trip updates in the last few days, by trip and day. Each
+// morning or afternoon update is a TripText row for the person; how it went (notification, text) is worked out from
+// their app and phone now, since the row doesn't record it. Closed-place alerts went to everyone on that trip.
+export async function sentLately(days: number, now = new Date()) {
+  const since = iso(new Date(now.getTime() - days * 86_400_000))
+  const rows = await prisma.tripText.findMany({ where: { day: { gte: since }, kind: { in: ['morning', 'gap'] } }, orderBy: [{ day: 'desc' }, { sentAt: 'desc' }],
+    select: { kind: true, day: true, sentAt: true, tripId: true, user: { select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, _count: { select: { pushDevices: true } } } } } })
+  const closed = await prisma.tripText.findMany({ where: { kind: 'closed', sentAt: { gte: new Date(now.getTime() - days * 86_400_000) } }, select: { tripId: true, day: true, sentAt: true } })
+  const places = await prisma.destItem.findMany({ where: { id: { in: closed.map(row => row.tripId) } }, select: { id: true, name: true, destination: { select: { itineraryId: true } } } })
+  const trips = new Map((await prisma.itinerary.findMany({ where: { id: { in: [...rows.map(row => row.tripId), ...places.map(place => place.destination.itineraryId)] } }, select: { id: true, title: true } })).map(trip => [trip.id, trip.title]))
+  const how = (user: (typeof rows)[number]['user']) => [user._count.pushDevices ? 'notification' : '', user.phone && user.phoneVerifiedAt && tripTextsAllowed(user) ? 'text' : ''].filter(Boolean).join(' and ') || 'neither now'
+  const byPerson = new Map<string, { name: string | null; how: string; updates: string[] }>()
+  for (const row of rows) {
+    const entry = byPerson.get(row.user.id) ?? { name: row.user.name, how: how(row.user), updates: [] }
+    entry.updates.push(`${row.day} ${row.kind === 'gap' ? 'afternoon' : 'morning'}: ${trips.get(row.tripId) ?? row.tripId}`)
+    byPerson.set(row.user.id, entry)
+  }
+  return { since, people: [...byPerson.values()].sort((a, b) => b.updates.length - a.updates.length),
+    closedAlerts: closed.map(row => { const place = places.find(item => item.id === row.tripId); return { place: place?.name, trip: place ? trips.get(place.destination.itineraryId) : null, status: row.day, sent: row.sentAt } }) }
+}
+
 // A preview for the admin (api/cron/trip-texts?trip=…&date=…&kind=…): what would be sent, without sending.
 export async function previewTripText(tripId: string, kind: Kind, date: string, origin: string) {
   const trip = await loadTrip(tripId)
