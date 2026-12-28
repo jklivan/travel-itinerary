@@ -7,6 +7,7 @@ import { importedPlaces, type ImportedPlace } from '@/lib/planImport'
 import { isDate } from '@/lib/placeDates'
 import { startPlan } from '@/actions/planning'
 import { importIntoPlan } from '@/actions/planImport'
+import { canEdit } from '@/lib/tripAccess'
 import { postedPlaces } from '@/lib/planner/tools/places'
 
 // New trips per person per 24 hours through import_trip (a runaway assistant can't run up AI costs).
@@ -34,7 +35,7 @@ export const TOOLS = [
   {
     name: 'list_trips',
     title: 'List my trips',
-    description: 'Lists the trips in the person’s Postcard account, newest first: private plans they’re working on and trips they’ve posted, with dates, destinations and how many places each has.',
+    description: 'Lists the trips in the person’s Postcard account, newest first: private plans they’re working on, trips they’ve posted, and trips someone else started that they joined (with started_by), with dates, destinations and how many places each has.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -94,11 +95,12 @@ export async function callTool(name: string, args: Args, userId: string, origin:
   }
 
   if (name === 'list_trips') {
-    const trips = await prisma.itinerary.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 100, select: {
-      id: true, title: true, visibility: true, datesFlexible: true, startDate: true, endDate: true, durationDays: true,
+    // Their own trips and the ones they joined (Derek asking about the trip Jen started, 12/28).
+    const trips = await prisma.itinerary.findMany({ where: canEdit(userId), orderBy: { createdAt: 'desc' }, take: 100, select: {
+      id: true, userId: true, user: { select: { name: true } }, title: true, visibility: true, datesFlexible: true, startDate: true, endDate: true, durationDays: true,
       destinations: { orderBy: { order: 'asc' }, select: { name: true, country: true, _count: { select: { items: true } } } } } })
     return { text: JSON.stringify(trips.map(trip => ({
-      trip_id: trip.id, title: trip.title, status: trip.visibility === 'draft' ? 'private plan' : 'posted',
+      trip_id: trip.id, title: trip.title, status: trip.visibility === 'draft' ? 'private plan' : 'posted', ...(trip.userId === userId ? {} : { started_by: trip.user.name }),
       dates: trip.datesFlexible ? null : { start: day(trip.startDate), end: day(trip.endDate) }, days: trip.durationDays,
       destinations: trip.destinations.filter(d => d.name !== 'Destination to decide').map(d => [d.name, d.country].filter(Boolean).join(', ')),
       places: trip.destinations.reduce((sum, d) => sum + d._count.items, 0), url: `${origin}/${trip.visibility === 'draft' ? 'plan' : 'itinerary'}/${trip.id}`,
@@ -106,7 +108,7 @@ export async function callTool(name: string, args: Args, userId: string, origin:
   }
 
   if (name === 'get_trip') {
-    const trip = await prisma.itinerary.findFirst({ where: { id: str(args.trip_id, 60), userId }, select: {
+    const trip = await prisma.itinerary.findFirst({ where: { id: str(args.trip_id, 60), ...canEdit(userId) }, select: {
       id: true, title: true, visibility: true, datesFlexible: true, startDate: true, endDate: true, durationDays: true,
       destinations: { orderBy: { order: 'asc' }, select: { name: true, country: true, items: { orderBy: [{ dayIndex: 'asc' }, { order: 'asc' }], select: {
         name: true, type: true, dayIndex: true, date: true, time: true, nights: true, notes: true, rating: true, address: true, tags: true } } } } } })
